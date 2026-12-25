@@ -33,4 +33,4 @@ A proposal only contains a type, observed runtime ID and optional text. Runtime 
 
 Click verification distinguishes semantic changes from true completion. Text entry is restricted to controls exposing ValuePattern. No model-controlled shell, network, file or arbitrary command primitive is present.
 
-The UI keeps a single current preview, runs UI Automation and OCR off the UI thread, and annotates OCR only if its visual revision still matches. A foreground change pauses capture, and stop cancels the session, clears the preview, and discards late results. Visible progress and menu controls can supplement pixel changes when UI Automation exposes them. Separate top-level windows have their own capture scope.
+The UI keeps a single current preview, runs UI Automation and OCR off the UI thread, and annotates OCR only if its visual revision still matches. A foreground change pauses capture, and stop cancels the session, clears the preview, and discards late results. UI Automation supplies progress and text cues. Win32 menu state and same-process ownership distinguish open Windows menus and foreground dialogs. Separate top-level windows have their own capture scope.

@@ -33,6 +33,40 @@ internal static class Desktop
         GetWindowThreadProcessId((nint)w.Handle, out uint pid) != 0 &&
         pid == w.Process && IsWindowVisible((nint)w.Handle);
 
+    public static string? ForegroundContext(WindowChoice window, bool selectedIsForeground)
+    {
+        if (selectedIsForeground)
+        {
+            uint thread = GetWindowThreadProcessId((nint)window.Handle, out _);
+            var info = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
+            const uint menuFlags = 0x04 | 0x08 | 0x10;
+            return thread != 0 && GetGUIThreadInfo(thread, ref info) && (info.Flags & menuFlags) != 0
+                ? "Window menu open" : null;
+        }
+
+        nint foreground = (nint)Foreground;
+        if (GetWindowThreadProcessId(foreground, out uint process) == 0 || process != window.Process) return null;
+        nint owner = foreground;
+        for (int depth = 0; depth < 8; depth++)
+        {
+            const uint getOwner = 4;
+            owner = GetWindow(owner, getOwner);
+            if (owner == 0) return null;
+            if (owner == (nint)window.Handle)
+            {
+                var className = new StringBuilder(128);
+                GetClassName(foreground, className, className.Capacity);
+                return className.ToString() switch
+                {
+                    "#32768" => "Window menu open",
+                    "#32770" => "Owned dialog in foreground",
+                    _ => "Owned window in foreground"
+                };
+            }
+        }
+        return null;
+    }
+
     public static FrameInfo FrameGeometry(WindowChoice window, Guid session, long id, DateTimeOffset at, int width, int height)
     {
         nint handle = (nint)window.Handle;
@@ -46,6 +80,19 @@ internal static class Desktop
     }
 
     [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GuiThreadInfo
+    {
+        public int Size;
+        public uint Flags;
+        public nint Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public NativeRect CaretBounds;
+    }
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+    [DllImport("user32.dll")] private static extern nint GetWindow(nint window, uint command);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(nint window, StringBuilder className, int capacity);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint window, uint attribute, out NativeRect value, int size);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetWindowRect(nint window, out NativeRect value);

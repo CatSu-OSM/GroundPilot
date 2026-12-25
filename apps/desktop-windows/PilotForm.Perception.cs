@@ -145,7 +145,7 @@ internal sealed partial class PilotForm
             lastMetrics = now;
             lastCpu = currentCpu;
             metricsFrameCount = frames;
-            UpdateMetrics();
+            UpdateMetrics(Desktop.ForegroundContext(window, foreground));
         }
     }
 
@@ -292,15 +292,16 @@ internal sealed partial class PilotForm
         }
     }
 
-    private void UpdateMetrics()
+    private void UpdateMetrics(string? foregroundContext)
     {
         string ocrState = !ocrEnabled.Checked ? "off" : ocrError ??
             (ocrRequest is not null ? "reading" : $"{screenText?.Regions.Count ?? 0} regions");
         string capability = provider.SelectedIndex == 0 ? "Built-in text planner" :
             visionEnabled.Checked ? "Ollama vision requested" : "Ollama text planner";
+        string? state = foregroundContext ?? semanticChange;
         metrics.Text = $"{screenCapture.Name} · {actualFps:F1} FPS · {capability}\n" +
             $"UIA {observation?.Targets.Length ?? 0} · OCR {ocrState} · {visualChange.Kind}" +
-            (semanticChange is null ? "" : $" · {semanticChange}") + "\n" +
+            (state is null ? "" : $" · {state}") + "\n" +
             $"Frame wait {Average(compositorTotal, compositorSamples)} · readback {Average(captureTotal, frames)} · change {Average(detectionTotal, frames)} · UIA {Average(uiaTotal, inspections)} · OCR {Average(ocrTotal, ocrRuns)}\n" +
             $"GroundPilot CPU {cpu:F1}% · working set {process.WorkingSet64 / 1048576} MiB" +
             (inspectionError is null ? "" : "\nUIA: " + inspectionError);

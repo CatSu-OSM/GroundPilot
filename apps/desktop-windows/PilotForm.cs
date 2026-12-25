@@ -82,7 +82,12 @@ internal sealed partial class PilotForm : Form
         button.Click+=(_,_)=>indicator.Text=indicator.Text=="Waiting"?"Changed":"Waiting";
         var canvas = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
         var progress = new ProgressBar { Dock = DockStyle.Bottom, Maximum = 300, Height = 16, Visible = false };
-        var animate = new Button { Text = "Run 10 s capture benchmark", Dock = DockStyle.Bottom, Height = 32 };
+        var tools = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 34 };
+        var animate = new Button { Text = "Run 10 s capture benchmark", AutoSize = true };
+        var showDialog = new Button { Text = "Open demo dialog", AutoSize = true };
+        showDialog.Click += (_, _) => MessageBox.Show(demo, "This is a separate window.", "Demo dialog", MessageBoxButtons.OK);
+        tools.Controls.Add(animate);
+        tools.Controls.Add(showDialog);
         var animation = new System.Windows.Forms.Timer { Interval = 30 };
         var clock = new System.Diagnostics.Stopwatch();
         animate.Click += (_, _) =>
@@ -109,7 +114,7 @@ internal sealed partial class PilotForm : Form
         };
         demo.FormClosed += (_, _) => animation.Dispose();
         canvas.Controls.Add(progress);
-        canvas.Controls.Add(animate);
+        canvas.Controls.Add(tools);
         demo.Controls.Add(canvas);demo.Controls.Add(indicator);demo.Controls.Add(button);demo.Controls.Add(box);demo.Show();
         RefreshWindows();for(int i=0;i<windows.Items.Count;i++)if(((WindowChoice)windows.Items[i]!).Handle==demo.Handle.ToInt64())windows.SelectedIndex=i;
     }

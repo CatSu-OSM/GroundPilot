@@ -14,6 +14,7 @@ Manual Windows test:
 9. Enable Local OCR and capture the demo. Verify green boxes surround the painted text and **read screen** reports the code. Compare text against **inspect**, which lists accessibility elements.
 10. Keep the target static, then run the demo's 10-second capture benchmark. Compare displayed FPS, change classification and OCR skips. Stop and record the session timings. Repeat at the desired FPS cap, window size and monitor scale.
 11. Resize, minimize, restore and close the target. Verify the preview resizes and handling follows the capture status. Overlap the demo with a nonactivating window with distinct content and inspect the preview for scope isolation.
+    Open the target's system menu with Alt+Space, then close it and use **Open demo dialog**. Check the two distinct status messages and verify that capture pauses for the dialog.
 12. Configure a loopback Ollama vision model and enable the separate vision option. With OCR off, ask for the demo code. Repeat and press Ctrl+Shift+F8 before the request finishes, then verify capture clears and no late report appears.
 13. Publish with `./scripts/publish.ps1` and launch `dist/GroundPilot/GroundPilot.exe` to check the portable entry point.
 
