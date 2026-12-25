@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0-preview.1 — supervised application tasks
+
+- Added session profiles for Windows Notepad, File Explorer and Calculator with explicit limits, revocation and create-only export.
+- Added typed goal plans, optional local translation, per-step verification, bounded read recovery and task-level approval.
+- Restricted unprofiled input, added editable goals and replan controls, expanded interactive fixtures and versioned the portable output.
+
 ## 0.3.0-preview.1 — desktop interaction
 
 - Introduced versioned actions, risk restrictions, isolated UI Automation requests and supervised outcome checks.

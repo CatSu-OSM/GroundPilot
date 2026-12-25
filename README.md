@@ -1,4 +1,4 @@
-# GroundPilot 0.3 — supervised desktop interaction preview
+# GroundPilot 0.4 — supervised application tasks preview
 
 GroundPilot is a Windows-first, local-first desktop assistant. This implementation follows the [project blueprint](GroundPilot%20Project%20Blueprint.md), starting with the supervised perception–action–verification loop, not voice or autonomous operation.
 
@@ -19,6 +19,21 @@ dotnet build apps/desktop-windows/GroundPilot.csproj -c Release
 
 **Ctrl+Shift+F8** stops the session. If already registered, GroundPilot tries **Ctrl+Shift+F9**. Check the panel title for the active binding. Copilot is unavailable if both fail. Pause clears capture and pending work. Use Start capture to resume a new session.
 
+### Real Windows applications
+
+Use **New Notepad**, **Test folder** or **Calculator**. These open real applications and create any required disposable files before the permission dialog. Bring the new target to the foreground within 24 seconds if Windows does not do so. Check the executable, target, working folder, allowed operations, duration and action limit. Select editing, export or single-task approval only if wanted. Choose **Grant and capture**. Use **Permissions** to review and narrow access. **Revoke / reset** or Stop clears the grant.
+
+| Application | Example objective | Scope |
+|---|---|---|
+| Windows Notepad | Write a short test message, correct the spelling, undo, navigate menus and save | Enable editing and export. The correction is a built-in example. Save makes a new Result.txt copy in the displayed folder and always requires its own approval. |
+| Windows Notepad | Write "Hello desktop" | Replaces an empty disposable editor only. Use a new session for another document. |
+| File Explorer | Find Sample.txt, sort by size and show list view | Only the generated Examples folder. Details and name sorting are also supported. |
+| Windows Calculator | What is 12 plus 7? | A new Standard window. Two nonnegative integers up to four digits each with addition, subtraction or multiplication. |
+
+In **Supervised** mode enter the goal in the panel. Read the concrete plan before approval. Pause or edit the instruction to cancel outstanding work. **Replan** starts with a new approval and fresh observations. It may require a new empty document after an interruption. Capture stays on during a task pause and stops on revocation or expiry. The session lasts ten minutes. The default budget is 16 actions and 60 seconds.
+
+These are constrained recipes. Unrecognized wording can be translated by an explicitly selected local Ollama model. Check the interpreted instruction and proposed steps carefully. Vision remains advisory. Notepad may open a new tab in an existing window. Use a clean desktop and close private tabs before enabling capture.
+
 ### Built-in Copilot instructions
 
 | Try in the test workspace | What to watch |
@@ -30,7 +45,7 @@ dotnet build apps/desktop-windows/GroundPilot.csproj -c Release
 | `move Practice pad`, `tap Practice pad`, `double Practice pad`, `right Practice pad` | Pointer location or workspace feedback |
 | `scroll down Practice pad`, `scroll right Practice pad`, `drag Practice pad` | Counters or completed drop |
 
-Outside the bundled workspace, Copilot permits only movement over selected control types and scrolling on named document, list, grid or tree controls. External clicks, edits, shortcuts and arbitrary coordinates are blocked. Keep the panel clear of the target. The built-in planner permits up to three separately approved text or Practice check steps joined by ` then `. There are no automatic retries.
+Copilot execution stays inside the bundled workspace. Only Supervised mode can use the real application profiles. Keep the panel clear of the target. The built-in planner permits up to three separately approved text or Practice check steps joined by ` then `. There are no automatic retries.
 
 ### Visual perception
 
@@ -48,7 +63,7 @@ Start Ollama with `$env:OLLAMA_NO_CLOUD="1"` and bind it to `127.0.0.1:11434`. S
 .\scripts\publish.ps1
 ```
 
-Run `dist\GroundPilot\GroundPilot.exe`. This is a framework-dependent Windows x64 portable folder; install the .NET 8 Desktop Runtime on the destination computer. Copy the whole folder rather than the EXE alone.
+Run `dist\GroundPilot-0.4.0-preview.1\GroundPilot.exe`. This is a framework-dependent Windows x64 portable folder; install the .NET 8 Desktop Runtime on the destination computer. Copy the whole folder rather than the EXE alone.
 
 ## What the foundation preview implements
 
@@ -58,7 +73,7 @@ Run `dist\GroundPilot\GroundPilot.exe`. This is a framework-dependent Windows x6
 - Semantic activation/text replacement and hit-tested mouse fallback, guidance outline, in-memory activity, isolated UI Automation workers and temporary input hooks.
 - A test window and dependency-free automated core checks.
 
-See the [v0.3 acceptance report](docs/acceptance-v0.3.md) and [test procedure](docs/TESTING.md) for measured results and remaining release gates.
+See the [v0.4 acceptance report](docs/acceptance-v0.4.md) and [test procedure](docs/TESTING.md) for measured results and remaining release gates.
 
 ## Development
 

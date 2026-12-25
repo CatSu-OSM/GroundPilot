@@ -1,6 +1,6 @@
 # Roadmap
 
-The blueprint remains the source of truth for the full MVP. The current development build is 0.3.0-preview.1.
+The blueprint remains the source of truth for the full MVP. The current development build is 0.4.0-preview.1.
 
 | Milestone | Status |
 |---|---|
@@ -14,8 +14,8 @@ The blueprint remains the source of truth for the full MVP. The current developm
 | OCR and frame-change detection | Tesseract text regions, confidence, preview annotations and change-gated OCR |
 | Local visual understanding | Opt-in Ollama vision with read-only reports and bounded preview annotations |
 | Isolated UIA worker, focus return, keyboard, pointer and panel | Supervised workspace preview |
-| Application-specific permissions and multi-display acceptance | Open release gates |
-| Reliable automatic task execution with stronger outcome evidence | Next |
-| Streaming voice interaction | After reliable task execution |
+| Notepad, Explorer and Calculator | Scoped supervised preview |
+| Multi-display, hardware interruption, localization and longer task trials | Open release gates |
+| Real-time voice with supervised task execution | Next after reliability gates |
 
-[v0.3 acceptance](docs/acceptance-v0.3.md) tracks observed results and release gates for mixed DPI, protected windows, focus and interruption, and sustained capture performance. [v0.2 acceptance and benchmarks](docs/acceptance-v0.2.md)
+[v0.4 acceptance](docs/acceptance-v0.4.md) tracks observed results and release gates for mixed DPI, protected windows, focus and interruption, and sustained capture performance. [v0.2 acceptance and benchmarks](docs/acceptance-v0.2.md)

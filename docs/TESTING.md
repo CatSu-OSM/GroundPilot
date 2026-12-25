@@ -16,7 +16,7 @@ Manual Windows test:
 11. Resize, minimize, restore and close the target. Verify the preview resizes and handling follows the capture status. Overlap the demo with a nonactivating window with distinct content and inspect the preview for scope isolation.
     Open the target's system menu with Alt+Space, then close it and use **Open demo dialog**. Check the two distinct status messages and verify that capture pauses for the dialog.
 12. Configure a loopback Ollama vision model and enable the separate vision option. With OCR off, ask for the demo code. Repeat and press Ctrl+Shift+F8 before the request finishes, then verify capture clears and no late report appears.
-13. Publish with `./scripts/publish.ps1` and launch `dist/GroundPilot/GroundPilot.exe` to check the portable entry point.
+13. Publish with `./scripts/publish.ps1` and launch `dist/GroundPilot-0.4.0-preview.1/GroundPilot.exe` to check the portable entry point.
 
 ## Interactive fixture
 
@@ -24,7 +24,7 @@ Use an isolated, unlocked Windows desktop with no active work. This opt-in test 
 
 ```powershell
 ./scripts/publish.ps1
-$env:GP_TEST_PORTABLE = (Resolve-Path dist/GroundPilot/GroundPilot.exe).Path
+$env:GP_TEST_PORTABLE = (Resolve-Path dist/GroundPilot-0.4.0-preview.1/GroundPilot.exe).Path
 dotnet run --project desktop-tests -c Release -- --demo
 ```
 
@@ -33,3 +33,22 @@ For an optional separate local vision trial, run with GP_TEST_VISION=1 and the d
 Also try a physical mouse movement during drag and the displayed stop key during approval. Verify no further steps, button release, a clear activity message and a new approval on retry. Open a dialog while awaiting approval. Move or cover a target and confirm no dispatch. Try arbitrary buttons and shortcuts in an unrelated disposable document. Verify refusal. Repeat across monitors with different scaling, including a left-hand monitor, and confirm moved targets require fresh observations. Test elevated and capture-excluded targets only for denial.
 
 Repeat this procedure after changes to capture, planning or input. [Original interactive baseline](acceptance-2026-12-25.md) · [v0.2 acceptance and benchmarks](acceptance-v0.2.md)
+
+## Supervised application trials
+
+Run only on an unlocked disposable desktop with no private work. The following opt-in fixture launches real apps, creates temporary files, grants its own test profiles and approves steps without UI prompts. Each invocation uses one profile. Activate the new target promptly if Windows does not foreground it. Stay idle until the fixture finishes. Do not use a personal document. Inspect the printed folder, timings, outcomes and exit status.
+
+```powershell
+dotnet run --project desktop-tests -c Release -- --apps Notepad
+dotnet run --project desktop-tests -c Release -- --apps Explorer
+dotnet run --project desktop-tests -c Release -- --apps Calculator
+$env:GP_TEST_INTERRUPT = '1'
+dotnet run --project desktop-tests -c Release -- --apps Explorer
+Remove-Item Env:GP_TEST_INTERRUPT
+```
+
+For optional translation cancellation, run the documented cloud-disabled local Ollama model and use `dotnet run --project desktop-tests -c Release -- --inference`. The first request must still be pending at 1.5 seconds. The second prints a candidate translation.
+
+In the portable UI try the README goals. Deny editing, deny export, set a one-action budget, decline approval, correct a pending goal, replan, revoke and attempt an unrelated target. Confirm each refusal. Test the ten-minute expiry, a tab switch, foreground dialog and occupied shortcut. Ensure exported text matches the editor and a second export never replaces an existing Result.txt. Verify no navigation outside the fixture folder. Repeat without task-wide approval. Close only the test windows or tabs and review disposable files before cleanup.
+
+Set GP_TEST_PANEL=1 for a separate Explorer trial with the same --apps Explorer command. This fixture drives the real permission form and panel programmatically, pauses a pending approval, replans and stops after verification. Clear the variable afterwards. A desktop session must have an available emergency hotkey. The app may require a manual foreground switch at launch. Older evidence is in [v0.3 acceptance](acceptance-v0.3.md).
