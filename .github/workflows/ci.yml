@@ -4,15 +4,15 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '8.0.x'
       - run: dotnet build apps/desktop-windows/GroundPilot.csproj -c Release
       - run: dotnet run --project tests/GroundPilot.Tests.csproj -c Release
       - shell: pwsh
         run: ./scripts/publish.ps1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: GroundPilot-win-x64
           path: dist/GroundPilot
