@@ -3,8 +3,8 @@ using System.Text.Json.Serialization;
 
 namespace GroundPilot.Core;
 
-public enum Mode { Observe, Guide, Copilot }
-public sealed record Target(string Id, string Label, string Kind, int X, int Y, int Width, int Height, bool Enabled, bool Password, string? Value, bool Focused = false);
+public enum Mode { Observe, Guide, Copilot, Supervised }
+public sealed record Target(string Id, string Label, string Kind, int X, int Y, int Width, int Height, bool Enabled, bool Password, string? Value, bool Focused = false, string AutomationId = "");
 public sealed record Observation(long Window, int Process, string Title, DateTimeOffset At, Target[] Targets, PixelRegion? Bounds = null, uint Dpi = 0, bool Workspace = false);
 public enum ActionKind { Unknown, Report, Highlight, Click, ReplaceText, Press, Scroll, Slider, Move, DoubleClick, RightClick, Drag, Tap }
 public sealed record Proposal(string Type, string? TargetId = null, string? Text = null, int Version = 1, string? Expected = null)
@@ -29,7 +29,7 @@ public interface IPlanner
 {
     Task<Proposal> PlanAsync(string instruction, Observation observation, IReadOnlyList<string> history, CancellationToken ct);
 }
-public sealed class PermissionBroker
+public sealed partial class PermissionBroker
 {
     public Decision Check(Mode mode, Observation original, Observation current, Proposal action, bool approved, DateTimeOffset now)
     {
@@ -40,7 +40,7 @@ public sealed class PermissionBroker
         if (original.Window == 0 || original.Window != current.Window || original.Process != current.Process) return new(false, "Window identity changed.");
         if (original.At > now || current.At > now || now - original.At > TimeSpan.FromSeconds(30) || now - current.At > TimeSpan.FromSeconds(3)) return new(false, "Observation expired or invalid.");
         if (action.Type == "report") return new(true, "Read-only.");
-        if (mode == Mode.Observe || (mode == Mode.Guide && action.Type != "highlight")) return new(false, "Mode does not permit this action.");
+        if (mode is Mode.Observe or Mode.Supervised || (mode == Mode.Guide && action.Type != "highlight")) return new(false, "Mode does not permit this action.");
         if (original.Title != current.Title) return new(false, "Window title changed.");
         var priorMatches = original.Targets.Where(t => t.Id == action.TargetId).Take(2).ToArray();
         var currentMatches = current.Targets.Where(t => t.Id == action.TargetId).Take(2).ToArray();

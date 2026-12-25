@@ -1,6 +1,6 @@
 namespace GroundPilot.Core;
 
-public enum OperatorState { Idle, Observing, Planning, AwaitingApproval, Executing, Verifying, Paused, Cancelled, Completed, Failed }
+public enum OperatorState { Idle, Preparing, Replanning, Interrupted, Observing, Planning, AwaitingApproval, Executing, Verifying, Paused, Cancelled, Completed, Failed }
 public enum ActionRisk { ReadOnly, Navigation, Edit, Restricted }
 
 public static class ActionPolicy
@@ -8,11 +8,11 @@ public static class ActionPolicy
     public static ActionRisk Risk(Observation state, Target target, Proposal action)
     {
         if (action.Type is "report" or "highlight") return ActionRisk.ReadOnly;
+        if (!state.Workspace) return ActionRisk.Restricted;
         if (action.Type == "move" && target.Kind is "Button" or "Edit" or "List" or "Text" or "Pane")
             return ActionRisk.Navigation;
         if (action.Type == "scroll" && target.Kind is "Document" or "List" or "DataGrid" or "Tree")
             return ActionRisk.Navigation;
-        if (!state.Workspace) return ActionRisk.Restricted;
         return action.Type switch
         {
             "click_element" when target.Label is "Toggle status" or "Practice check" => ActionRisk.Edit,

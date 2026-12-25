@@ -88,4 +88,41 @@ Expect(false, broker.Check(Mode.Copilot, state, state, click with { Expected="Wa
 Expect(false, broker.Check(Mode.Copilot, focused, focused, new("type_text","1","x",Expected:"Ready"), true, now));
 Expect(false, broker.Check(Mode.Copilot, focused, focused with { Title="Another" }, new("press","1","tab"), true, now));
 Verify("changed", Verification.Compare(state,state with { Targets=[target,label with { Label="Other" }] },click));
+var grant = new AppGrant(Guid.NewGuid(), AppKind.Calculator, "App",2,1,1,"fixture",false,false,true,now.AddMinutes(5));
+var calc = GoalPlanner.Build("What is 12 plus 7?",grant,now);
+Equal("19",calc.Outcome);
+Equal(6,calc.Steps.Length);
+var permit = new StepApproval(calc.Id,grant.Session,0,calc.Steps[0],now.AddSeconds(20),true);
+var snapshot = ordinary with { Dpi=96, Bounds=new(-50,0,900,800) };
+Decision Authorize(TaskPlan p, StepApproval a) => broker.TaskCheck(Mode.Supervised,grant,p,0,a,snapshot,snapshot,now);
+Expect(true,Authorize(calc,permit));
+Expect(false,Authorize(calc,permit with { Until=now }));
+Expect(false,Authorize(calc,permit with { TaskId=Guid.NewGuid() }));
+Expect(false,Authorize(calc with { Scope=grant with { Exe="other" } },permit));
+Expect(false,Authorize(calc with { Deadline=now },permit));
+Expect(false,Authorize(calc with { Steps=[calc.Steps[0] with { Argument="other" }] },permit));
+Expect(false,broker.TaskCheck(Mode.Guide,grant,calc,0,permit,snapshot,snapshot,now));
+Expect(false,broker.TaskCheck(Mode.Supervised,grant,calc,0,permit,snapshot,snapshot with {At=now.AddSeconds(-4)},now));
+Expect(false,broker.Check(Mode.Copilot,ordinary,ordinary,new("move","1"),true,now));
+Equal(false,grant.Allows(Operation.Write));
+Equal(false,grant.Allows(Operation.SaveCopy));
+var noteGrant=grant with { App=AppKind.Notepad,Edit=true,Save=true };
+var note=GoalPlanner.Build("Open Notepad, write a short test message, correct the spelling, and save it in the approved test folder.",noteGrant,now);
+Equal(Operation.SaveCopy,note.Steps.Last().Op);
+Equal(GoalPlanner.Corrected,note.Outcome);
+Expect(false,broker.TaskCheck(Mode.Supervised,noteGrant,note,note.Steps.Length-1,
+    new(note.Id,noteGrant.Session,note.Steps.Length-1,note.Steps.Last(),now.AddSeconds(5),true),snapshot,snapshot,now));
+var run=new TaskRun(calc,default);
+Equal(true,run.RetryRead(now)); Equal(true,run.RetryRead(now)); Equal(false,run.RetryRead(now));
+Equal(false,run.Complete);
+foreach (var step in calc.Steps) run.Results.Add(new(run.Results.Count,step.Expected,0,0));
+Equal(true,run.Complete);
+run.Results[^1]=run.Results[^1] with { Outcome="wrong" };
+Equal(false,run.Complete);
+var stopped=new TaskRun(calc,canceled.Token);
+stopped.Results.AddRange(calc.Steps.Select((s,i)=>new StepResult(i,s.Expected,0,0)));
+Equal(false,stopped.Complete);
+Equal(false,stopped.RetryRead(now));
+try { GoalPlanner.Build("delete Sample.txt",grant with { App=AppKind.Explorer },now); throw new Exception("Allowed deletion"); }
+catch(UnauthorizedAccessException){checks++;}
 Console.WriteLine($"Passed {checks + 1} checks.");
