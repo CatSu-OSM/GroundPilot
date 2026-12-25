@@ -1,4 +1,4 @@
-# GroundPilot 0.2 — visual perception preview
+# GroundPilot 0.3 — supervised desktop interaction preview
 
 GroundPilot is a Windows-first, local-first desktop assistant. This implementation follows the [project blueprint](GroundPilot%20Project%20Blueprint.md), starting with the supervised perception–action–verification loop, not voice or autonomous operation.
 
@@ -12,12 +12,25 @@ dotnet build apps/desktop-windows/GroundPilot.csproj -c Release
 ```
 
 1. Select **Open test window**, or refresh and select an existing window.
-2. Choose Observe, Guide or Copilot. Start capture, then switch to the target window. The preview refreshes while that window is foreground. Return to GroundPilot after a fresh observation.
-3. Enter **inspect**, **highlight Toggle status**, **click Toggle status**, or **type Hello GroundPilot** (the test window has one edit field).
-4. Select **Propose next step**. In Copilot, approve the exact proposed action, switch to the target within ten seconds and stop moving the mouse or typing.
-5. Review the activity log. Clicks report observed UI changes. Text replacement is verified when the exact requested value is observed.
+2. Choose Observe, Guide or Copilot, start capture and switch to the selected window. Wait for an accessibility observation.
+3. Use **Run** on the movable floating panel or **Propose next step** in the main window. Try `inspect` in Observe or `highlight Toggle status` in Guide.
+4. In Copilot review each action on the panel. Approve and leave the keyboard and mouse still. GroundPilot attempts to return focus only from its own controls and validates the target again.
+5. Check the outcome before continuing. A changed interface alone does not verify completion.
 
-**Ctrl+Shift+F8** stops the current session, including capture. Copilot is disabled if the hotkey cannot be registered. The Stop button is also available. Capture starts off and stops when you change targets.
+**Ctrl+Shift+F8** stops the session. If already registered, GroundPilot tries **Ctrl+Shift+F9**. Check the panel title for the active binding. Copilot is unavailable if both fail. Pause clears capture and pending work. Use Start capture to resume a new session.
+
+### Built-in Copilot instructions
+
+| Try in the test workspace | What to watch |
+|---|---|
+| `type Hello then click Practice check` | Exact edit value and checkbox state, each separately approved |
+| `click Toggle status` or `slider 45 Level` | New label or slider value |
+| `press ctrl+a`, `press shift+right`, `press delete`, `press backspace` | Focus Demo text first. Selection may require inspection. |
+| `press tab`, `press shift+tab`, `press alt+p` | Move focus or open the Practice menu |
+| `move Practice pad`, `tap Practice pad`, `double Practice pad`, `right Practice pad` | Pointer location or workspace feedback |
+| `scroll down Practice pad`, `scroll right Practice pad`, `drag Practice pad` | Counters or completed drop |
+
+Outside the bundled workspace, Copilot permits only movement over selected control types and scrolling on named document, list, grid or tree controls. External clicks, edits, shortcuts and arbitrary coordinates are blocked. Keep the panel clear of the target. The built-in planner permits up to three separately approved text or Practice check steps joined by ` then `. There are no automatic retries.
 
 ### Visual perception
 
@@ -42,10 +55,10 @@ Run `dist\GroundPilot\GroundPilot.exe`. This is a framework-dependent Windows x6
 - Continuous selected-window capture, bounded frame buffering, change detection, optional OCR, and combined visual and accessibility observations.
 - Built-in restricted text planner, loopback Ollama text planning, and optional read-only local vision.
 - Observe, Guide and Copilot; one structured proposal at a time, confirmation, re-observation and independent permission checks.
-- Semantic activation/text replacement and hit-tested mouse fallback, guidance outline, in-memory activity, global stop and input-change checks.
+- Semantic activation/text replacement and hit-tested mouse fallback, guidance outline, in-memory activity, isolated UI Automation workers and temporary input hooks.
 - A test window and dependency-free automated core checks.
 
-See the [v0.2 acceptance and benchmark report](docs/acceptance-v0.2.md) for measured results and remaining release gates.
+See the [v0.3 acceptance report](docs/acceptance-v0.3.md) and [test procedure](docs/TESTING.md) for measured results and remaining release gates.
 
 ## Development
 

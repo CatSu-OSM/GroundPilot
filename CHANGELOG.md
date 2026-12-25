@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0-preview.1 — desktop interaction
+
+- Introduced versioned actions, risk restrictions, isolated UI Automation requests and supervised outcome checks.
+- Added a floating approval panel and bounded sequences, a shortcut catalog, tagged keyboard and mouse dispatch, interruption handling and a second stop hotkey when the first is unavailable.
+- Restricted external actions to navigation pending application-specific authorization. Added a disposable interactive test harness and timing instrumentation.
+
 ## 0.2.0-preview.1 — visual perception
 
 - Added continuous selected-window capture, adjustable adaptive sampling, frame geometry, visual change detection, and in-app timing metrics.

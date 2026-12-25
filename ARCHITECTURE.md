@@ -20,7 +20,7 @@ flowchart LR
 
 - `core/Protocol.cs`: typed observation, proposal, result, planner contract and fail-closed permission checks (no OS references).
 - `core/OllamaPlanner.cs`: loopback text planning, model capability checks, and read-only visual descriptions with validated preview regions.
-- `apps/desktop-windows/Desktop.cs`: window enumeration, UIA traversal, last-input checks, semantic actions, SendInput click fallback, observed verification.
+- `apps/desktop-windows/Desktop.cs`: window identity, privilege and display-affinity checks, UIA traversal, semantic dispatch and hit testing.
 - `apps/desktop-windows/WindowCapture.cs`: capture provider interface and selected-window Windows Graphics Capture. The worker uses one native session while the target is foreground, a two-slot frame pool, pool recreation on resize, and D3D11 readback.
 - `apps/desktop-windows/VisualPipeline.cs`: one replaceable pending frame and a reduced tile signature for changed-region detection and adaptive sampling.
 - `core/Perception.cs`: frame and session IDs, geometry, DPI, timestamped OCR and vision observations, and rectangle transforms. Window-relative frame coordinates are physical pixels. Screen coordinates use measured native bounds when the dimensions match and can have negative origins.
@@ -29,8 +29,12 @@ flowchart LR
 - `apps/desktop-windows/Highlight.cs`: nonactivating click-through overlay.
 - `tests/`: dependency-free regression checks.
 
-A proposal only contains a type, observed runtime ID and optional text. Runtime identities are scoped to a specific process/window and observation. The broker rejects expired or changed targets, disallowed modes, missing approval, unsupported actions and password fields. The Windows executor re-reads state and checks the foreground and last-input timestamp immediately before action. UIA can block and a dispatched OS action cannot be revoked, so stop is best effort for in-flight calls; it cancels future proposals. A production version needs an isolated UIA worker, stronger input interception, and deterministic verification strategies.
+## Supervised execution
 
-Click verification distinguishes semantic changes from true completion. Text entry is restricted to controls exposing ValuePattern. No model-controlled shell, network, file or arbitrary command primitive is present.
+Version 1 proposals carry an action kind, observed runtime ID, optional argument and optional newly visible label for clicks. Unknown fields and versions fail closed. The built-in planner uses the selected session's cached observation. The UI screens proposals through PermissionBroker before presenting an approval. ActionPolicy classifies read-only, navigation, edit and restricted operations. The desktop process never accepts model coordinates.
+
+ActionEngine uses a fresh AutomationWorker process for each request. JSON travels over redirected anonymous pipes. A linked deadline (3 s) terminates a stalled worker and rejects late replies. Each call checks worker exit, identity and foreground state. A subsequent observation launches a clean worker. No timed-out action is replayed. The worker checks scope, approval, identity, target equality, enabled state, freshness (30 s original, 3 s current), window bounds, DPI, input stamp and hit target. It prefers Value, RangeValue, Toggle and Invoke patterns. For physical requests the host repeats the broker decision before PhysicalInput dispatches tagged SendInput batches in virtual-desktop coordinates. Drag validates each point and releases the button on exit.
+
+The panel shares the main form's state machine. Idle advances to Observing on consent. Planning uses local control lookup unless another provider was explicitly selected. AwaitingApproval expires after 25 s. Executing and Verifying use temporary input monitoring. Completion requires action-specific evidence to advance a sequence. Uncertain results halt it. Pause and Stop discard pending approvals and observations. The built-in sequence has a 60 s budget and zero retries. Visibility changes, focus movement, edit values, checkbox state, slider values, cursor position and demo feedback provide evidence. A generic change never authorizes another step.
 
 The UI keeps a single current preview, runs UI Automation and OCR off the UI thread, and annotates OCR only if its visual revision still matches. A foreground change pauses capture, and stop cancels the session, clears the preview, and discards late results. UI Automation supplies progress and text cues. Win32 menu state and same-process ownership distinguish open Windows menus and foreground dialogs. Separate top-level windows have their own capture scope.
