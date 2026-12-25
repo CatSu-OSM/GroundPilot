@@ -1,7 +1,7 @@
 using GroundPilot.Core;
 var now = DateTimeOffset.UtcNow;
-var target = new Target("1","Test","Button",10,10,100,50,true,false,null);
-var original = new Observation(1,2,"Demo",now,[target]);
+var target = new Target("1","Toggle status","Button",10,10,100,50,true,false,null);
+var original = new Observation(1,2,"Demo",now,[target],Workspace:true);
 var broker = new PermissionBroker();
 var click = new Proposal("click_element","1");
 int checks = 0;
@@ -25,7 +25,7 @@ Expect(false, broker.Check((Mode)99,original,original,click,true,now));
 void Verify(string expected, Result result) { checks++; if (result.Status != expected) throw new Exception(result.Detail); }
 var label = new Target("2","Waiting","Text",10,65,100,20,true,false,null);
 var state = original with { Targets=[target,label] };
-Verify("changed", Verification.Compare(state,state with { Targets=[target,label with { Label="Changed" }] },click));
+Verify("verified", Verification.Compare(state,state with { Targets=[target,label with { Label="Changed" }] },click));
 Verify("unverified", Verification.Compare(state,state with { Targets=[label,target] },click));
 Verify("unverified", Verification.Compare(state,state with { Window=99 },click));
 var edit = target with { Kind="Edit",Value="before" };
@@ -34,8 +34,8 @@ Verify("verified", Verification.Compare(textState,textState with { Targets=[edit
 Verify("unverified", Verification.Compare(textState,textState,new("type_text","1","after")));
 try { Protocol.Parse("""{"type":"report","extra":true}"""); throw new Exception("accepted unknown field"); } catch(System.Text.Json.JsonException) { checks++; }
 using var canceled = new CancellationTokenSource(); canceled.Cancel();
-try { await new LocalPlanner().PlanAsync("click Test",original,[],canceled.Token); throw new Exception("ignored cancellation"); } catch(OperationCanceledException) { checks++; }
-var proposal = await new LocalPlanner().PlanAsync("click Test",original,[],default);
+try { await new LocalPlanner().PlanAsync("click Toggle status",original,[],canceled.Token); throw new Exception("ignored cancellation"); } catch(OperationCanceledException) { checks++; }
+var proposal = await new LocalPlanner().PlanAsync("click Toggle status",original,[],default);
 if(proposal != click) throw new Exception("planner mismatch");
 void Equal<T>(T expected, T actual)
 {
@@ -67,4 +67,25 @@ try
     throw new Exception("Accepted a vision action field.");
 }
 catch (System.Text.Json.JsonException) { checks++; }
+var ordinary = original with { Workspace = false };
+Expect(false, broker.Check(Mode.Copilot, ordinary, ordinary, click, true, now));
+Expect(false, broker.Check(Mode.Copilot, original, original, click with { Version = 2 }, true, now));
+Expect(false, broker.Check(Mode.Copilot, original, original with { Dpi = 144 }, click, true, now));
+Expect(false, broker.Check(Mode.Copilot, original, original with { Bounds = new(-900, 20, 800, 500) }, click, true, now));
+var focused = original with { Targets = [edit with { Label = "Demo text", Focused = true }] };
+foreach (var key in new[] { "ctrl+a", "tab", "shift+tab", "delete", "backspace" })
+    Expect(true, broker.Check(Mode.Copilot, focused, focused, new("press", "1", key), true, now));
+foreach (var key in new[] { "alt+f4", "enter", "win+r", "ctrl+v" })
+    Expect(false, broker.Check(Mode.Copilot, focused, focused, new("press", "1", key), true, now));
+Expect(false, broker.Check(Mode.Copilot, focused, focused, new("press", "1", "tab"), false, now));
+Expect(false, broker.Check(Mode.Guide, focused, focused, new("press", "1", "tab"), true, now));
+var restricted = original with { Targets = [target with { Label = "Purchase" }] };
+Expect(false, broker.Check(Mode.Copilot, restricted, restricted, click, true, now));
+Verify("verified", Verification.Compare(state, state with { Targets = [label with { Label = "Ready" }] }, click with { Expected = "Ready" }));
+Verify("unverified", Verification.Compare(state, state, click with { Expected = "Ready" }));
+Verify("unverified", Verification.Compare(state, state, click with { Expected = "Waiting" }));
+Expect(false, broker.Check(Mode.Copilot, state, state, click with { Expected="Waiting" }, true, now));
+Expect(false, broker.Check(Mode.Copilot, focused, focused, new("type_text","1","x",Expected:"Ready"), true, now));
+Expect(false, broker.Check(Mode.Copilot, focused, focused with { Title="Another" }, new("press","1","tab"), true, now));
+Verify("changed", Verification.Compare(state,state with { Targets=[target,label with { Label="Other" }] },click));
 Console.WriteLine($"Passed {checks + 1} checks.");
