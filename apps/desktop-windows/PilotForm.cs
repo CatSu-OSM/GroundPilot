@@ -58,14 +58,15 @@ internal sealed class PilotForm : Form
     private Mode SelectedMode=>Enum.Parse<Mode>((string)mode.SelectedItem!);
     private void RefreshWindows()
     {
-        Stop();windows.Items.Clear();windows.Items.AddRange(Desktop.Windows(Handle.ToInt64()));if(windows.Items.Count>0)windows.SelectedIndex=0;
+        Stop();windows.Items.Clear();windows.Items.AddRange(Desktop.Windows(Handle.ToInt64()));windows.SelectedIndex=-1;
     }
     private void OpenDemo()
     {
         if(demo is {IsDisposed:false}){demo.Activate();return;}
         demo=new Form{Text="GroundPilot test workspace",Size=new(430,250),StartPosition=FormStartPosition.CenterScreen};
         var box=new TextBox{AccessibleName="Demo text",Dock=DockStyle.Top};
-        var indicator=new Label{Text="Waiting",Dock=DockStyle.Top,Height=36,AccessibleName="Result"};
+        // Let UI Automation expose the live label text rather than a fixed accessible name.
+        var indicator=new Label{Text="Waiting",Dock=DockStyle.Top,Height=36};
         var button=new Button{Text="Toggle status",Dock=DockStyle.Top,Height=40};
         button.Click+=(_,_)=>indicator.Text=indicator.Text=="Waiting"?"Changed":"Waiting";
         demo.Controls.Add(indicator);demo.Controls.Add(button);demo.Controls.Add(box);demo.Show();
@@ -101,7 +102,7 @@ internal sealed class PilotForm : Form
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);timeout.CancelAfter(TimeSpan.FromSeconds(3));
             var next=await Desktop.ObserveAsync(w,timeout.Token);
             if(ct.IsCancellationRequested||busy||Selected!=w)return;
-            observation=next;plan.Enabled=true;status.Text=$"CAPTURE ON — {next.Targets.Length} controls · {next.At:HH:mm:ss}";
+            observation=next;plan.Enabled=true;status.Text=$"CAPTURE ON - {next.Targets.Length} controls · {next.At.ToLocalTime():HH:mm:ss}";
         }catch(OperationCanceledException){}catch(Exception ex){if(!ct.IsCancellationRequested)status.Text="Observation paused: "+ex.Message;}
         finally{reading=false;}
     }
@@ -125,7 +126,7 @@ internal sealed class PilotForm : Form
             if(proposal.Type!="highlight")
             {
                 var detail=proposal.Type=="type_text"?"Replace field contents with:\n"+proposal.Text:"Activate the selected control. This may trigger application changes.";
-                if(MessageBox.Show(this,$"{w.Title}\n{target.Label} ({target.Kind})\n\n{detail}\n\nApprove exactly this action?","Confirm desktop action",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes){Log("Declined.");return;}
+                if(MessageBox.Show(this,$"{w.Title}\n{target.Label} ({target.Kind})\n\n{detail}\n\nApprove exactly this action?","Confirm desktop action",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){Log("Declined.");return;}
                 approved=true;
             }
             ct.ThrowIfCancellationRequested();

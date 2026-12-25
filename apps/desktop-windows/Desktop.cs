@@ -121,11 +121,7 @@ internal static class Desktop
         await Task.Delay(400,ct);
         if(!IsCurrent(w)) return new("unverified",result+"; foreground changed. Inspect manually.");
         var after=await ObserveAsync(w,ct);
-        if(action.Type=="type_text")
-            return after.Targets.Any(t=>t.Id==action.TargetId && t.Value==action.Text) ? new("verified","Observed exact requested text.") : new("unverified","Text was dispatched but exact resulting value could not be observed.");
-        return !original.Targets.SequenceEqual(after.Targets) || original.Title!=after.Title
-            ? new("changed","UI changed after click; intended outcome needs user verification.")
-            : new("unverified","No semantic change observed; inspect before continuing.");
+        return Verification.Compare(original,after,action);
     }
     private static string Limit(string? s,int max)=>string.IsNullOrEmpty(s)?"":s.Length<=max?s:s[..max];
     private static void Click(Point p)

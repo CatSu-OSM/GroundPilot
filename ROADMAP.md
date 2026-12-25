@@ -8,9 +8,9 @@ The blueprint remains the source of truth. Version 0.1.0 is a foundation preview
 | Consented foreground-window preview / active-window identity / UIA | Initial implementation |
 | Independent schema, broker, approvals and per-step verification | Initial implementation |
 | Observe, Guide, Copilot, overlay and session activity | Initial implementation |
-| Hotkey and human input checks | Initial implementation; needs end-to-end safety testing |
+| Hotkey and human input checks | Pending-action emergency stop live-tested; in-flight arbitration still needs testing |
 | Portable framework-dependent folder | Build script |
-| Windows.Graphics.Capture, OCR, frame-change detection | Next |
+| Windows.Graphics.Capture, OCR, frame-change detection | Next, after interactive baseline |
 | Stronger identity, isolated UIA worker, input arbitration, keyboard/window control | Next |
 | Vision and model capability discovery, reliable multistep planning | Next |
 | Voice, streaming, persistent workflows, plugins, cross-platform | Later |

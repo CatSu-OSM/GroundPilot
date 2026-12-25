@@ -12,4 +12,4 @@ Manual Windows test:
 7. Move target before execution or change focus; verify stale target or focus causes rejection.
 8. Verify no screenshots/logs are written to disk and that built-in operation does not make network requests.
 
-These are manual acceptance procedures, not claimed completed test results.
+See [interactive baseline results](acceptance-2026-12-25.md) for the actual 0.1.0 desktop test, including the verification gap and untested cases. Repeat this procedure after changes to capture, planning or input.
