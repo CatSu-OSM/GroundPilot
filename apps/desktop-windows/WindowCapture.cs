@@ -46,6 +46,7 @@ internal sealed unsafe class WindowCapture : IScreenCaptureProvider
                 ct.WaitHandle.WaitOne(40);
                 continue;
             }
+            Desktop.RequireOrdinaryWindow(window);
             try { Capture(window, sessionId, frameRate, onFrame, ref frameId, ct); }
             catch (ForegroundLostException) { }
         }

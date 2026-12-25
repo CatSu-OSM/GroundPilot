@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Diagnostics;
+using Microsoft.Win32.SafeHandles;
 using System.Windows.Automation;
 using GroundPilot.Core;
 
@@ -25,6 +27,22 @@ internal static class Desktop
         },0);
         return list.ToArray();
     }
+    public static void RequireOrdinaryWindow(WindowChoice window)
+    {
+        if (!IsAvailable(window) || !GetWindowDisplayAffinity((nint)window.Handle, out uint affinity) || affinity != 0)
+            throw new InvalidOperationException("Unavailable or protected window.");
+        using var process = OpenProcess(0x1000, false, window.Process);
+        if (process.IsInvalid || !OpenProcessToken(process, 8, out var token))
+            throw new InvalidOperationException("Cannot establish window permissions.");
+        using (token)
+            if (!GetTokenInformation(token, 20, out int elevated, sizeof(int), out _) || elevated != 0)
+                throw new InvalidOperationException("Elevated or unknown privilege level.");
+    }
+    [DllImport("user32.dll")] private static extern bool GetWindowDisplayAffinity(nint handle, out uint affinity);
+    [DllImport("kernel32.dll")] private static extern SafeProcessHandle OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("advapi32.dll")] private static extern bool OpenProcessToken(SafeProcessHandle process, uint access, out SafeAccessTokenHandle token);
+    [DllImport("advapi32.dll")] private static extern bool GetTokenInformation(SafeAccessTokenHandle token, int info, out int value, int size, out int returned);
+
     public static bool IsCurrent(WindowChoice w)
     {
         return Foreground == w.Handle && IsAvailable(w) && !IsIconic((nint)w.Handle);
@@ -100,6 +118,7 @@ internal static class Desktop
     private static (Observation Observation, Dictionary<string,AutomationElement> Elements) Read(WindowChoice w, CancellationToken ct)
     {
         if(!IsCurrent(w)) throw new InvalidOperationException("Switch to the selected window.");
+        RequireOrdinaryWindow(w);
         var root = AutomationElement.FromHandle(new IntPtr(w.Handle));
         var targets = new List<Target>();
         var elements = new Dictionary<string,AutomationElement>();
@@ -120,11 +139,13 @@ internal static class Desktop
                     if(id.Length>0 && !elements.ContainsKey(id))
                     {
                         string? value=null;
-                        if(p.ControlType==ControlType.Edit && item.TryGetCurrentPattern(ValuePattern.Pattern,out var v))
+                        if((p.ControlType==ControlType.Edit || p.ControlType == ControlType.Slider) && item.TryGetCurrentPattern(ValuePattern.Pattern,out var v))
                             value=Limit(((ValuePattern)v).Current.Value,512);
                         if(p.ControlType==ControlType.CheckBox && item.TryGetCurrentPattern(TogglePattern.Pattern,out var toggle))
                             value=((TogglePattern)toggle).Current.ToggleState.ToString();
-                        targets.Add(new(id,Limit(p.Name,160),p.ControlType.ProgrammaticName.Replace("ControlType.",""),(int)b.X,(int)b.Y,(int)b.Width,(int)b.Height,p.IsEnabled,false,value));
+                        if (p.ControlType == ControlType.Slider && item.TryGetCurrentPattern(RangeValuePattern.Pattern, out var range))
+                            value = ((RangeValuePattern)range).Current.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        targets.Add(new(id,Limit(p.Name,160),p.ControlType.ProgrammaticName.Replace("ControlType.",""),(int)b.X,(int)b.Y,(int)b.Width,(int)b.Height,p.IsEnabled,false,value,p.HasKeyboardFocus));
                         elements.Add(id,item);
                     }
                 }
@@ -134,63 +155,86 @@ internal static class Desktop
             } catch(ElementNotAvailableException) { }
         }
         if(!IsCurrent(w)) throw new InvalidOperationException("Focus changed during observation.");
-        return (new(w.Handle,w.Process,Limit(root.Current.Name,200),DateTimeOffset.UtcNow,targets.ToArray()),elements);
+        if (!GetWindowRect((nint)w.Handle, out var rect)) throw new InvalidOperationException("Window unavailable.");
+        var bounds = new PixelRegion(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top);
+        using var owner = System.Diagnostics.Process.GetProcessById(w.Process);
+        bool workspace = GetProp((nint)w.Handle, "GroundPilot.Practice") == w.Process &&
+            string.Equals(owner.MainModule?.FileName, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase);
+        return (new(w.Handle,w.Process,Limit(root.Current.Name,200),DateTimeOffset.UtcNow,targets.ToArray(),bounds,GetDpiForWindow((nint)w.Handle),workspace),elements);
     }
-    public static Task<Observation> ObserveAsync(WindowChoice w,CancellationToken ct) => Task.Run(()=>Read(w,ct).Observation,ct);
-    public static async Task<Result> ExecuteAsync(WindowChoice w,Observation original,Proposal action,Mode mode,bool approved,uint input,CancellationToken ct)
+    public static async Task<Observation> ObserveAsync(WindowChoice window, CancellationToken ct) =>
+        (await AutomationWorker.CallAsync(new(window), ct)).Snapshot!;
+
+    public static WorkerReply HandleRequest(WorkerRequest request)
     {
-        var result=await Task.Run(() => {
-            var fresh=Read(w,ct);
-            var decision=new PermissionBroker().Check(mode,original,fresh.Observation,action,approved,DateTimeOffset.UtcNow);
-            if(!decision.Allowed) throw new InvalidOperationException(decision.Reason);
-            var target=fresh.Observation.Targets.Single(t=>t.Id==action.TargetId);
-            var element=fresh.Elements[target.Id];
-            ct.ThrowIfCancellationRequested();
-            if(!IsCurrent(w)||InputStamp!=input) throw new InvalidOperationException("Human input or focus change detected; action abandoned.");
-            if(action.Type=="type_text")
+        var window = request.Window;
+        var (current, elements) = Read(window, default);
+        if (request.Action is not { } action) return new(current);
+        if (request.Mode != Mode.Copilot || !request.Approved || action.Type is "highlight" or "report")
+            throw new InvalidOperationException("No execution authority.");
+        var decision = new PermissionBroker().Check(request.Mode, request.Before!, current, action,
+            request.Approved, DateTimeOffset.UtcNow);
+        if (!decision.Allowed) throw new InvalidOperationException(decision.Reason);
+        var target = current.Targets.Single(t => t.Id == action.TargetId);
+        var element = elements[target.Id];
+        long dispatched = 0;
+        void Check()
+        {
+            if (InputStamp != request.Stamp || !IsCurrent(window) || !MatchesBounds(current) ||
+                !Hit(window, Center(target)) || !Automation.Compare(element, AutomationElement.FromPoint(
+                    new System.Windows.Point(Center(target).X, Center(target).Y))))
+                throw new InvalidOperationException("Input, focus or hit target changed.");
+            dispatched = Stopwatch.GetTimestamp();
+        }
+        Check();
+        if (action.Type == "type_text")
+        {
+            var pattern = (ValuePattern)element.GetCurrentPattern(ValuePattern.Pattern);
+            if (pattern.Current.IsReadOnly) throw new InvalidOperationException("Read-only edit.");
+            Check();
+            pattern.SetValue(action.Text!);
+        }
+        else if (action.Type == "slider")
+        {
+            if (element.TryGetCurrentPattern(RangeValuePattern.Pattern, out var range))
             {
-                if(!element.TryGetCurrentPattern(ValuePattern.Pattern,out var val) || ((ValuePattern)val).Current.IsReadOnly)
-                    throw new InvalidOperationException("This edit control does not support verified text entry.");
-                ct.ThrowIfCancellationRequested();
-                if(InputStamp!=input || !IsCurrent(w)) throw new InvalidOperationException("Human takeover.");
-                ((ValuePattern)val).SetValue(action.Text!);
-                return "Text set";
-            }
-            if(action.Type!="click_element") throw new InvalidOperationException("Not an executable action.");
-            // Prefer semantic activation; if unavailable, a hit-tested physical click.
-            if(element.TryGetCurrentPattern(InvokePattern.Pattern,out var inv))
-            {
-                ct.ThrowIfCancellationRequested();
-                if(InputStamp!=input||!IsCurrent(w)) throw new InvalidOperationException("Human takeover.");
-                ((InvokePattern)inv).Invoke();
+                Check();
+                ((RangeValuePattern)range).SetValue(int.Parse(action.Text!));
             }
             else
             {
-                var point=new Point(target.X+target.Width/2,target.Y+target.Height/2);
-                if(GetAncestor(WindowFromPoint(point),2).ToInt64()!=w.Handle) throw new InvalidOperationException("Target is obscured.");
-                ct.ThrowIfCancellationRequested();
-                if(InputStamp!=input||!IsCurrent(w)) throw new InvalidOperationException("Human takeover.");
-                Click(point);
+                var value = (ValuePattern)element.GetCurrentPattern(ValuePattern.Pattern);
+                Check();
+                value.SetValue(action.Text!);
             }
-            return "Click dispatched";
-        },ct);
-        await Task.Delay(400,ct);
-        if(!IsCurrent(w)) return new("unverified",result+"; foreground changed. Inspect manually.");
-        var after=await ObserveAsync(w,ct);
-        return Verification.Compare(original,after,action);
+        }
+        else if (action.Type == "click_element" && element.TryGetCurrentPattern(TogglePattern.Pattern, out var toggle))
+        {
+            Check();
+            ((TogglePattern)toggle).Toggle();
+        }
+        else if (action.Type == "click_element" && element.TryGetCurrentPattern(InvokePattern.Pattern, out var invoke))
+        {
+            Check();
+            ((InvokePattern)invoke).Invoke();
+        }
+        else return new(current, Physical:true);
+        return new(current, DispatchTicks: dispatched, OperationMs: Stopwatch.GetElapsedTime(dispatched).TotalMilliseconds);
     }
+
+    public static Point Center(Target target) => new(target.X + target.Width / 2, target.Y + target.Height / 2);
+    public static bool MatchesBounds(Observation state) =>
+        GetWindowRect((nint)state.Window, out var r) && state.Bounds == new PixelRegion(r.Left,r.Top,r.Right-r.Left,r.Bottom-r.Top)
+        && state.Dpi == GetDpiForWindow((nint)state.Window);
+    public static bool Hit(WindowChoice window, Point point) =>
+        GetAncestor(WindowFromPoint(point), 2).ToInt64() == window.Handle;
+    public static bool RestoreFocus(WindowChoice window) => IsAvailable(window) &&
+        (IsCurrent(window) || SetForegroundWindow((nint)window.Handle));
+
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint window);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern nint GetProp(nint window, string key);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern bool SetProp(nint window, string key, nint value);
     private static string Limit(string? s,int max)=>string.IsNullOrEmpty(s)?"":s.Length<=max?s:s[..max];
-    private static void Click(Point p)
-    {
-        var screen=SystemInformation.VirtualScreen;
-        if(!screen.Contains(p)) throw new InvalidOperationException("Outside desktop.");
-        int x=(int)((p.X-screen.Left)*65535L/Math.Max(1,screen.Width-1));
-        int y=(int)((p.Y-screen.Top)*65535L/Math.Max(1,screen.Height-1));
-        var inputs=new[]{new Input{Type=0,Mouse=new(){X=x,Y=y,Flags=0xC001}},new Input{Type=0,Mouse=new(){Flags=2}},new Input{Type=0,Mouse=new(){Flags=4}}};
-        if(SendInput((uint)inputs.Length,inputs,Marshal.SizeOf<Input>())!=inputs.Length) { SendInput(1,[new Input{Type=0,Mouse=new(){Flags=4}}],Marshal.SizeOf<Input>()); throw new InvalidOperationException("Windows rejected input."); }
-    }
-    [StructLayout(LayoutKind.Sequential)] private struct Input { public uint Type; public MouseInput Mouse; }
-    [StructLayout(LayoutKind.Sequential)] private struct MouseInput { public int X,Y; public uint Data,Flags,Time; public UIntPtr Extra; }
     [StructLayout(LayoutKind.Sequential)] private struct LastInput { public uint Size,Time; }
     private delegate bool EnumProc(IntPtr hwnd,IntPtr param);
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc callback,IntPtr param);
@@ -202,5 +246,4 @@ internal static class Desktop
     [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInput info);
     [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr hwnd,uint flags);
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
-    [DllImport("user32.dll")] private static extern uint SendInput(uint count,Input[] inputs,int size);
 }

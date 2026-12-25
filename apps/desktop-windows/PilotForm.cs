@@ -5,6 +5,8 @@ namespace GroundPilot.Windows;
 
 internal sealed partial class PilotForm : Form
 {
+    private readonly IActionEngine engine = new ActionEngine();
+    private OperatorState phase;
     private readonly ComboBox windows=new(){DropDownStyle=ComboBoxStyle.DropDownList,Dock=DockStyle.Fill};
     private readonly ComboBox mode=new(){DropDownStyle=ComboBoxStyle.DropDownList,Dock=DockStyle.Fill};
     private readonly ComboBox provider=new(){DropDownStyle=ComboBoxStyle.DropDownList,Dock=DockStyle.Fill};
@@ -18,6 +20,7 @@ internal sealed partial class PilotForm : Form
     private readonly System.Windows.Forms.Timer timer=new(){Interval=33};
     private CancellationTokenSource session=new();
     private Observation? observation;
+    private string stopKey = "Ctrl+Shift+F8";
     private bool consent,busy,reading,hotkey;
     private Highlight? overlay;
     private CaptureIndicator? indicator;
@@ -25,7 +28,7 @@ internal sealed partial class PilotForm : Form
     private readonly List<string> events=[];
     public PilotForm()
     {
-        Text="GroundPilot 0.2 preview"; Size=new(1140,820); MinimumSize=new(900,620);
+        Text="GroundPilot 0.3 preview"; Size=new(1140,820); MinimumSize=new(900,620);
         Font=new Font("Segoe UI",10); BackColor=Color.FromArgb(239,243,248);
         var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(16),ColumnCount=2,RowCount=1};
         layout.ColumnStyles.Add(new(SizeType.Percent,38)); layout.ColumnStyles.Add(new(SizeType.Percent,62));
@@ -42,7 +45,7 @@ internal sealed partial class PilotForm : Form
         Add(Heading("Authority")); mode.Items.AddRange(Enum.GetNames<Mode>());mode.SelectedIndex=0;Add(mode);
         Add(Heading("Planning provider")); provider.Items.AddRange(["Built-in (offline)","Ollama (local)"]);provider.SelectedIndex=0;Add(provider);Add(model);
         Add(visionEnabled);
-        Add(Heading("Observation")); Add(Row(capture,Action("Stop  •  Ctrl+Shift+F8",Stop)));Add(status);
+        Add(Heading("Observation")); var emergency = Action("Stop  •  Ctrl+Shift+F8",Stop); Add(Row(capture,emergency));Add(status);
         Add(Row(new Label{Text="Max FPS",AutoSize=true,Anchor=AnchorStyles.Left},rateLimit,ocrEnabled));
         Add(new Label{Text="Switch to the selected window to capture. Return here to propose a step.",AutoSize=true,MaximumSize=new(380,0)});
         Add(Heading("Instruction"));Add(task);Add(Row(plan,Action("Clear history",()=>{events.Clear();history.Clear();})));
@@ -62,7 +65,14 @@ internal sealed partial class PilotForm : Form
         capture.Click+=(_,_)=>{if(consent)Stop();else StartCapture();};
         plan.Click+=async(_,_)=>await PlanAsync();
         timer.Tick+=(_,_)=>RefreshPerception();
-        Shown+=(_,_)=>{RefreshWindows();hotkey=RegisterHotKey(Handle,7,0x4000|2|4,(uint)Keys.F8);if(!hotkey)Log("Emergency hotkey unavailable; Copilot disabled.");};
+        Shown+=(_,_)=>{RefreshWindows();hotkey=RegisterHotKey(Handle,7,0x4000|2|4,(uint)Keys.F8);if (!hotkey && RegisterHotKey(Handle,7,0x4000|2|4,(uint)Keys.F9))
+            {
+                hotkey = true;
+                stopKey = "Ctrl+Shift+F9";
+                emergency.Text = "Stop  •  " + stopKey;
+                Log("Emergency stop uses Ctrl+Shift+F9.");
+            }
+            if(!hotkey)Log("Emergency hotkey unavailable; Copilot disabled.");};
         FormClosing+=(_,_)=>{Stop();if(hotkey)UnregisterHotKey(Handle,7);demo?.Close();};
     }
     private WindowChoice? Selected=>windows.SelectedItem as WindowChoice;
@@ -74,7 +84,7 @@ internal sealed partial class PilotForm : Form
     private void OpenDemo()
     {
         if(demo is {IsDisposed:false}){demo.Activate();return;}
-        demo=new Form{Text="GroundPilot test workspace",Size=new(430,250),StartPosition=FormStartPosition.CenterScreen};
+        demo=new Form{Text="GroundPilot test workspace",Size=new(490,470),StartPosition=FormStartPosition.CenterScreen};
         var box=new TextBox{AccessibleName="Demo text",Dock=DockStyle.Top};
         // Let UI Automation expose the live label text rather than a fixed accessible name.
         var indicator=new Label{Text="Waiting",Dock=DockStyle.Top,Height=36};
@@ -115,20 +125,53 @@ internal sealed partial class PilotForm : Form
         demo.FormClosed += (_, _) => animation.Dispose();
         canvas.Controls.Add(progress);
         canvas.Controls.Add(tools);
+        var check = new CheckBox { Text = "Practice check", Dock = DockStyle.Bottom };
+        var slider = new TrackBar { AccessibleName = "Level", Maximum = 100, Dock = DockStyle.Bottom };
+        var pad = new PracticePad { Dock = DockStyle.Bottom, Height = 107 };
+        pad.Outcome += value => indicator.Text = value;
+        var menu = new MenuStrip { Dock = DockStyle.Top };
+        var practice = new ToolStripMenuItem("&Practice", null, new ToolStripMenuItem("Sample"));
+        practice.DropDownOpened += (_, _) => indicator.Text = "Practice menu open";
+        practice.DropDownClosed += (_, _) => indicator.Text = "Practice menu closed";
+        menu.Items.Add(practice);
+        demo.MainMenuStrip = menu;
+        demo.Controls.Add(menu);
+        demo.Controls.Add(check);
+        demo.Controls.Add(slider);
+        demo.Controls.Add(pad);
         demo.Controls.Add(canvas);demo.Controls.Add(indicator);demo.Controls.Add(button);demo.Controls.Add(box);demo.Show();
+        Desktop.SetProp(demo.Handle, "GroundPilot.Practice", Environment.ProcessId);
         RefreshWindows();for(int i=0;i<windows.Items.Count;i++)if(((WindowChoice)windows.Items[i]!).Handle==demo.Handle.ToInt64())windows.SelectedIndex=i;
     }
     private void StartCapture()
     {
         if(Selected is not { } window){Log("Select a window first.");return;}
+        try { Desktop.RequireOrdinaryWindow(window); }
+        catch (Exception error) { Log(error.Message); return; }
         session.Cancel();session=new();consent=true;capture.Text="Stop capture";status.Text="CAPTURE ON — switch to selected window";status.ForeColor=Color.DarkGreen;
-        indicator=new CaptureIndicator(Stop);indicator.FormClosed+=(_,_)=>{if(consent)Stop();};indicator.Show();
+        phase = OperatorState.Observing;
+        indicator = new CaptureIndicator(stopKey, Stop, () =>
+        {
+            Stop();
+            phase = OperatorState.Paused;
+            status.Text = "Paused. Start capture to resume.";
+        }, () => { WindowState = FormWindowState.Normal; Activate(); }, async text =>
+        {
+            if (busy || observation == null) { indicator?.Feedback("Wait for a fresh observation."); return; }
+            task.Text = text;
+            await PlanAsync();
+        });
+        indicator.FormClosed+=(_,_)=>{if(consent)Stop();};indicator.Show();
         StartPerception(window);
         timer.Start();Log("Capture consent granted for selected window only.");
     }
     private void Stop()
     {
-        session.Cancel();consent=false;timer.Stop();observation=null;plan.Enabled=false;capture.Text="Start capture";status.Text="Capture off / stopped";status.ForeColor=Color.DarkSlateGray;
+        phase = OperatorState.Cancelled;
+        session.Cancel();
+        try { PhysicalInput.ReleaseDrag(); }
+        catch (InvalidOperationException) { Log("Windows rejected button release. Check mouse state."); }
+        consent=false;timer.Stop();observation=null;plan.Enabled=false;capture.Text="Start capture";status.Text="Capture off / stopped";status.ForeColor=Color.DarkSlateGray;
         StopPerception();
         overlay?.Dispose();overlay=null;var floating=indicator;indicator=null;if(floating is {IsDisposed:false})floating.Close();
     }
@@ -146,7 +189,9 @@ internal sealed partial class PilotForm : Form
     {
         if(!consent||busy||Selected is not { } w||observation is not { } original)return;
         if(DateTimeOffset.UtcNow-original.At>TimeSpan.FromSeconds(30)){Log("Observation expired; switch back to the target window.");return;}
-        var ct=session.Token;var selectedMode=SelectedMode;busy=true;plan.Enabled=false;
+        using var duration = CancellationTokenSource.CreateLinkedTokenSource(session.Token);
+        var ct=duration.Token;var selectedMode=SelectedMode;busy=true;plan.Enabled=false;
+        phase = OperatorState.Planning;
         try{
             if(selectedMode==Mode.Copilot&&!hotkey)throw new InvalidOperationException("Emergency hotkey registration failed.");
             if(string.IsNullOrWhiteSpace(task.Text))throw new InvalidOperationException("Enter an instruction.");
@@ -163,8 +208,18 @@ internal sealed partial class PilotForm : Form
                 return;
             }
             IPlanner planner=provider.SelectedIndex==0?new LocalPlanner():new OllamaPlanner(model.Text.Trim());
+            string[] steps = provider.SelectedIndex == 0 ? task.Text.Split(" then ", StringSplitOptions.TrimEntries) : [task.Text];
+            if (steps.Length > 3 || steps.Length > 1 && (selectedMode != Mode.Copilot ||
+                steps.Any(step => !step.StartsWith("type ", StringComparison.OrdinalIgnoreCase) &&
+                    !step.Equals("click Practice check", StringComparison.OrdinalIgnoreCase))))
+                throw new InvalidOperationException("Use up to three supervised workspace text or check steps.");
+            duration.CancelAfter(TimeSpan.FromSeconds(60));
+            foreach (var step in steps)
+            {
+            phase = OperatorState.Planning;
+            ct.ThrowIfCancellationRequested();
             Log("Planning one step…");
-            var proposal=await planner.PlanAsync(task.Text,original,events.TakeLast(6).ToArray(),ct);
+            var proposal=await planner.PlanAsync(step,original,events.TakeLast(6).ToArray(),ct);
             ct.ThrowIfCancellationRequested();
             var preliminary=new PermissionBroker().Check(selectedMode,original,original,proposal,true,original.At);
             if(!preliminary.Allowed)throw new InvalidOperationException(preliminary.Reason);
@@ -173,9 +228,16 @@ internal sealed partial class PilotForm : Form
             bool approved=false;
             if(proposal.Type!="highlight")
             {
-                var detail=proposal.Type=="type_text"?"Replace field contents with:\n"+proposal.Text:"Activate the selected control. This may trigger application changes.";
-                if(MessageBox.Show(this,$"{w.Title}\n{target.Label} ({target.Kind})\n\n{detail}\n\nApprove exactly this action?","Confirm desktop action",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){Log("Declined.");return;}
-                approved=true;
+                phase = OperatorState.AwaitingApproval;
+                string detail = $"{ActionPolicy.Risk(original,target,proposal)} · {w.Title}\n{proposal.Type} · {target.Label} ({target.Kind})\n{proposal.Text}" + (proposal.Expected == null ? "" : $"\nExpect {proposal.Expected}");
+                if (indicator == null || !await indicator.ConfirmAsync(detail, ct))
+                {
+                    phase = OperatorState.Cancelled;
+                    Log("Declined.");
+                    return;
+                }
+                ct.ThrowIfCancellationRequested();
+                approved = true;
             }
             else
             {
@@ -185,11 +247,13 @@ internal sealed partial class PilotForm : Form
                 _ = overlay.Handle;
             }
             ct.ThrowIfCancellationRequested();
-            Log("Switch to target within 10 seconds; then leave mouse and keyboard still.");
-            status.Text="Waiting for selected window; stop with Ctrl+Shift+F8";
-            var deadline=DateTimeOffset.UtcNow.AddSeconds(10);
+            if (Desktop.Foreground == Handle.ToInt64() || Desktop.Foreground == indicator?.Handle.ToInt64())
+                Desktop.RestoreFocus(w);
+            Log("Waiting for target. Leave mouse and keyboard still.");
+            status.Text="Waiting for selected window";
+            var deadline=DateTimeOffset.UtcNow.AddMilliseconds(500);
             while(!Desktop.IsCurrent(w)){ct.ThrowIfCancellationRequested();if(DateTimeOffset.UtcNow>deadline)throw new InvalidOperationException("Target activation timed out.");await Task.Delay(100,ct);}
-            uint stamp=Desktop.InputStamp;await Task.Delay(600,ct);
+            uint stamp=Desktop.InputStamp;await Task.Delay(160,ct);
             if(stamp!=Desktop.InputStamp||!Desktop.IsCurrent(w))throw new InvalidOperationException("Human input detected. Action cancelled.");
             if(proposal.Type=="highlight")
             {
@@ -219,20 +283,42 @@ internal sealed partial class PilotForm : Form
             }
             else
             {
-                var result=await Desktop.ExecuteAsync(w,original,proposal,selectedMode,approved,stamp,ct);
+                ct.ThrowIfCancellationRequested();
+                var result=await engine.RunAsync(w,original,proposal,selectedMode,approved,stamp,state => phase = state,ct);
                 ct.ThrowIfCancellationRequested();
                 Log($"{proposal.Type}: {result.Status} — {result.Detail}");
+                if (result.Status != "verified")
+                {
+                    phase = OperatorState.Failed;
+                    return;
+                }
+                observation = null;
+                if (steps.Length > 1)
+                {
+                    uint afterInput = Desktop.InputStamp;
+                    original = await Desktop.ObserveAsync(w,ct);
+                    if (afterInput != Desktop.InputStamp) throw new InvalidOperationException("User took control between steps.");
+                    ct.ThrowIfCancellationRequested();
+                    observation = original;
+                }
             }
-        }catch(OperationCanceledException){Log("Cancelled.");}catch(Exception ex){if(!ct.IsCancellationRequested)Log("Stopped: "+ex.Message);}
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            if (consent && duration.IsCancellationRequested) { phase = OperatorState.Failed; Log("Time budget exhausted."); }
+            else Log("Cancelled.");
+        }catch(Exception ex){phase=OperatorState.Failed;if(!ct.IsCancellationRequested)Log("Stopped: "+ex.Message);}
         finally
         {
             overlay?.Dispose();
             overlay = null;
+            if (!ct.IsCancellationRequested && phase is not (OperatorState.Failed or OperatorState.Cancelled)) phase = OperatorState.Completed;
             busy=false;
             plan.Enabled=consent&&observation is not null;
         }
     }
-    private void Log(string text){var line=$"{DateTime.Now:HH:mm:ss}  {text}";events.Add(line);history.AppendText(line+Environment.NewLine);}
+    private void Log(string text){indicator?.Feedback(text);var line=$"{DateTime.Now:HH:mm:ss}  {text}";events.Add(line);history.AppendText(line+Environment.NewLine);}
     [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hwnd,int id,uint mods,uint key);
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hwnd,int id);
 }

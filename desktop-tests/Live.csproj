@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup><OutputType>Exe</OutputType><AssemblyName>GroundPilot</AssemblyName><StartupObject>GroundPilot.Windows.Live</StartupObject><TargetFramework>net8.0-windows</TargetFramework><UseWindowsForms>true</UseWindowsForms><ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup>
+<ItemGroup><Compile Include="../apps/desktop-windows/*.cs"/><FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF"/><ProjectReference Include="../core/GroundPilot.Core.csproj"/></ItemGroup>
+</Project>

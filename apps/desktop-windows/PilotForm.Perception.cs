@@ -93,7 +93,14 @@ internal sealed partial class PilotForm
     {
         if (!consent || pipeline is not { } active || Selected is not { } window) return;
         bool foreground = Desktop.IsCurrent(window);
-        indicator?.SetActive(foreground);
+        if (busy && phase == OperatorState.AwaitingApproval && !foreground &&
+            Desktop.Foreground != Handle.ToInt64() && Desktop.Foreground != indicator?.Handle.ToInt64())
+        {
+            Stop();
+            Log("Approval cancelled because another window took focus.");
+            return;
+        }
+        indicator?.UpdateStatus(foreground, SelectedMode, phase);
         var sample = active.Take();
         if (sample is not null)
         {
