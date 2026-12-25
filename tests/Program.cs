@@ -37,4 +37,34 @@ using var canceled = new CancellationTokenSource(); canceled.Cancel();
 try { await new LocalPlanner().PlanAsync("click Test",original,[],canceled.Token); throw new Exception("ignored cancellation"); } catch(OperationCanceledException) { checks++; }
 var proposal = await new LocalPlanner().PlanAsync("click Test",original,[],default);
 if(proposal != click) throw new Exception("planner mismatch");
+void Equal<T>(T expected, T actual)
+{
+    checks++;
+    if (!EqualityComparer<T>.Default.Equals(expected, actual))
+        throw new Exception($"Expected {expected}, got {actual}.");
+}
+
+var frame = new FrameInfo(Guid.NewGuid(), 14, now, 1920, 1080, 144, new(-1920, 120, 1920, 1080));
+var box = new PixelRegion(10, 20, 100, 30).Scale(960, 540, frame.Width, frame.Height);
+Equal(new PixelRegion(20, 40, 200, 60), box);
+Equal<PixelRegion?>(new(-1900, 160, 200, 60), frame.ToScreen(box));
+Equal<PixelRegion?>(null, (frame with { ScreenBounds = null }).ToScreen(box));
+Equal(new PixelRegion(1, 1, 3, 3), new PixelRegion(1, 1, 1, 1).Scale(3, 3, 5, 5));
+var tsv = "5\t1\t0\t0\t0\t1\t10\t20\t100\t30\t94.5\tVisual\n" +
+          "5\t1\t0\t0\t0\t2\t100\t20\t100\t30\t-1\ttest\n" +
+          "5\t1\t0\t0\t0\t3\t940\t20\t100\t30\t90\tOutside";
+var words = OcrTsv.Parse(tsv, 960, 540, frame);
+Equal(2, words.Count);
+Equal(new RecognizedText("Visual", box, 94.5), words[0]);
+Equal<double?>(null, words[1].Confidence);
+var visual = OllamaPlanner.ParseVision("""{"description":"Save button","region":{"x":0,"y":0,"width":500,"height":500}}""", frame);
+Equal<PixelRegion?>(new(0, 0, 960, 540), visual.WindowRegion);
+var outside = OllamaPlanner.ParseVision("""{"description":"Outside","region":{"x":950,"y":0,"width":100,"height":250}}""", frame);
+Equal(new VisionObservation("Outside", null), outside);
+try
+{
+    OllamaPlanner.ParseVision("""{"description":"Click","type":"click_element","region":null}""", frame);
+    throw new Exception("Accepted a vision action field.");
+}
+catch (System.Text.Json.JsonException) { checks++; }
 Console.WriteLine($"Passed {checks + 1} checks.");

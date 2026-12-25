@@ -27,19 +27,29 @@ internal static class Desktop
     }
     public static bool IsCurrent(WindowChoice w)
     {
-        GetWindowThreadProcessId(new IntPtr(w.Handle),out var pid);
-        return Foreground == w.Handle && pid == w.Process && !IsIconic(new IntPtr(w.Handle));
+        return Foreground == w.Handle && IsAvailable(w) && !IsIconic((nint)w.Handle);
     }
-    public static Bitmap Capture(WindowChoice w)
+    public static bool IsAvailable(WindowChoice w) =>
+        GetWindowThreadProcessId((nint)w.Handle, out uint pid) != 0 &&
+        pid == w.Process && IsWindowVisible((nint)w.Handle);
+
+    public static FrameInfo FrameGeometry(WindowChoice window, Guid session, long id, DateTimeOffset at, int width, int height)
     {
-        if (!IsCurrent(w) || !GetWindowRect(new IntPtr(w.Handle),out var rect)) throw new InvalidOperationException("Selected window not foreground.");
-        var bounds = Rectangle.FromLTRB(rect.Left,rect.Top,rect.Right,rect.Bottom);
-        bounds.Intersect(SystemInformation.VirtualScreen);
-        if (bounds.Width <= 0 || bounds.Height <= 0 || (long)bounds.Width*bounds.Height > 32_000_000) throw new InvalidOperationException("Invalid capture bounds.");
-        var result = new Bitmap(bounds.Width,bounds.Height);
-        try { using var g = Graphics.FromImage(result); g.CopyFromScreen(bounds.Location,Point.Empty,bounds.Size); if(!IsCurrent(w)) throw new InvalidOperationException("Focus changed."); return result; }
-        catch { result.Dispose(); throw; }
+        nint handle = (nint)window.Handle;
+        static bool Matches(NativeRect rect, int width, int height) =>
+            rect.Right - rect.Left == width && rect.Bottom - rect.Top == height;
+        PixelRegion? screen = null;
+        if ((DwmGetWindowAttribute(handle, 9, out var rect, Marshal.SizeOf<NativeRect>()) == 0 &&
+             Matches(rect, width, height)) || (GetWindowRect(handle, out rect) && Matches(rect, width, height)))
+            screen = new(rect.Left, rect.Top, width, height);
+        return new(session, id, at, width, height, GetDpiForWindow(handle), screen);
     }
+
+    [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint window, uint attribute, out NativeRect value, int size);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(nint window, out NativeRect value);
+    [DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint window);
     private static (Observation Observation, Dictionary<string,AutomationElement> Elements) Read(WindowChoice w, CancellationToken ct)
     {
         if(!IsCurrent(w)) throw new InvalidOperationException("Switch to the selected window.");
@@ -80,9 +90,8 @@ internal static class Desktop
         return (new(w.Handle,w.Process,Limit(root.Current.Name,200),DateTimeOffset.UtcNow,targets.ToArray()),elements);
     }
     public static Task<Observation> ObserveAsync(WindowChoice w,CancellationToken ct) => Task.Run(()=>Read(w,ct).Observation,ct);
-    public static async Task<Result> ExecuteAsync(WindowChoice w,Observation original,Proposal action,Mode mode,bool approved,CancellationToken ct)
+    public static async Task<Result> ExecuteAsync(WindowChoice w,Observation original,Proposal action,Mode mode,bool approved,uint input,CancellationToken ct)
     {
-        var input=InputStamp;
         var result=await Task.Run(() => {
             var fresh=Read(w,ct);
             var decision=new PermissionBroker().Check(mode,original,fresh.Observation,action,approved,DateTimeOffset.UtcNow);
@@ -136,7 +145,6 @@ internal static class Desktop
     [StructLayout(LayoutKind.Sequential)] private struct Input { public uint Type; public MouseInput Mouse; }
     [StructLayout(LayoutKind.Sequential)] private struct MouseInput { public int X,Y; public uint Data,Flags,Time; public UIntPtr Extra; }
     [StructLayout(LayoutKind.Sequential)] private struct LastInput { public uint Size,Time; }
-    [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left,Top,Right,Bottom; }
     private delegate bool EnumProc(IntPtr hwnd,IntPtr param);
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc callback,IntPtr param);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
@@ -144,7 +152,6 @@ internal static class Desktop
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern int GetWindowText(IntPtr hwnd,StringBuilder text,int max);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
-    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd,out Rect rect);
     [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInput info);
     [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr hwnd,uint flags);
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);

@@ -1,6 +1,6 @@
 # Roadmap
 
-The blueprint remains the source of truth. Version 0.1.0 is a foundation preview, not a declaration that its entire MVP checklist is fulfilled.
+The blueprint remains the source of truth for the full MVP. The current development build is 0.2.0-preview.1.
 
 | Milestone | Status |
 |---|---|
@@ -10,9 +10,11 @@ The blueprint remains the source of truth. Version 0.1.0 is a foundation preview
 | Observe, Guide, Copilot, overlay and session activity | Initial implementation |
 | Hotkey and human input checks | Pending-action emergency stop live-tested; in-flight arbitration still needs testing |
 | Portable framework-dependent folder | Build script |
-| Windows.Graphics.Capture, OCR, frame-change detection | Next, after interactive baseline |
+| Windows Graphics Capture | Continuous selected-window capture, adaptive sampling, resize handling and timing instrumentation |
+| OCR and frame-change detection | Tesseract text regions, confidence, preview annotations and change-gated OCR |
+| Local visual understanding | Opt-in Ollama vision with read-only reports and bounded preview annotations |
 | Stronger identity, isolated UIA worker, input arbitration, keyboard/window control | Next |
-| Vision and model capability discovery, reliable multistep planning | Next |
+| Broader visual state validation and reliable multistep planning | Next |
 | Voice, streaming, persistent workflows, plugins, cross-platform | Later |
 
-Release gates: complete manual test-window scenario; test Notepad, Explorer, Settings and multi-monitor/high-DPI scenarios; test protected/elevated windows, user interruption and timeouts; add reproducible capture/inference latency benchmarks. Only mark features complete once tests demonstrate their outcomes.
+The acceptance report tracks observed results and release gates for mixed DPI, protected windows, focus and interruption, and sustained capture performance. [v0.2 acceptance and benchmarks](docs/acceptance-v0.2.md)

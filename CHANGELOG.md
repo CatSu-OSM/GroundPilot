@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0-preview.1 — visual perception
+
+- Added continuous selected-window capture, adjustable adaptive sampling, frame geometry, visual change detection, and in-app timing metrics.
+- Added optional local Tesseract OCR and read-only Ollama vision, with validated annotations in the preview.
+- Added geometry, OCR parsing, and vision response regression checks.
+
+## 0.1.1 — window capture
+
+- Switched the preview to window-scoped Windows Graphics Capture with foreground checks and bounded frame sampling.
+- Exposed the demo status text to UI Automation and added verification checks.
+- Verified on Windows that the demo preview shows the updated status, pauses on focus loss and clears on emergency stop. The Release build and all 23 core checks passed.
+
 ## 0.1.0 — foundation preview
 
 - Rebuilt the prototype around the blueprint's supervised perception, planning, authorization, execution and verification architecture.
