@@ -15,5 +15,5 @@ jobs:
         run: ./scripts/publish.ps1
       - uses: actions/upload-artifact@v6
         with:
-          name: GroundPilot-win-x64
-          path: dist/GroundPilot
+          name: GroundPilot-0.4.0-preview.1-win-x64
+          path: dist/GroundPilot-0.4.0-preview.1

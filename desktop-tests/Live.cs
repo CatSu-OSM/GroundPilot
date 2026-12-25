@@ -4,10 +4,48 @@ namespace GroundPilot.Windows;
 
 internal static class Live
 {
+    static async Task Inference()
+    {
+        using var cts=new CancellationTokenSource();
+        var planner=new OllamaPlanner("qwen3-vl:4b-instruct");
+        var timer=Stopwatch.StartNew();
+        var pending=planner.TranslateAsync(AppKind.Calculator,"add twelve and seven",cts.Token);
+        await Task.Delay(1500);
+        if(pending.IsCompleted) throw new Exception("No pending inference.");
+        timer.Restart();
+        cts.Cancel();
+        try { await pending; throw new Exception("Accepted after cancellation."); }
+        catch(OperationCanceledException) { Console.WriteLine($"Translation cancelled {timer.Elapsed.TotalMilliseconds:F1} ms"); }
+        timer.Restart();
+        var goal=await planner.TranslateAsync(AppKind.Calculator,"add twelve and seven",default);
+        Console.WriteLine($"Translation {goal} in {timer.Elapsed.TotalMilliseconds:F1} ms");
+    }
     [STAThread] static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        if (args is ["--uia-worker"]) { AutomationWorker.Serve(); return; }
+        if (args is ["--uia-worker"])
+        {
+            if(Environment.GetEnvironmentVariable("GP_TEST_CRASH")=="1") Environment.Exit(42);
+            AutomationWorker.Serve();
+            return;
+        }
+        if (args is ["--inference"])
+        {
+            Inference().GetAwaiter().GetResult();
+            return;
+        }
+        if (args is ["--apps", var profile])
+        {
+            using var form = new PilotForm();
+            form.Shown += async (_,_) =>
+            {
+                try { await form.RealTrial(Enum.Parse<AppKind>(profile)); }
+                catch(Exception e) { Console.WriteLine(e); Environment.ExitCode=1; }
+                finally { form.Close(); }
+            };
+            Application.Run(form);
+            return;
+        }
         if (args is not ["--demo"])
         {
             Console.WriteLine("Use --demo only on an idle test desktop. This sends real keyboard and mouse input.");
@@ -51,9 +89,16 @@ internal sealed partial class PilotForm
         Desktop.RestoreFocus(w);
         var edit=demo.Controls.OfType<TextBox>().Single();
         edit.Focus();
-        await Task.Delay(1300);
+        for (int i=0;i<100 && !Desktop.IsCurrent(w);i++) await Task.Delay(200);
+        await Task.Delay(1500);
+        for(int i=0;i<20 && (screenText==null || observation==null);i++) await Task.Delay(150);
         Console.WriteLine($"fg {Desktop.Foreground} expected {w.Handle} main {Handle} panel {indicator?.Handle} active {Desktop.IsCurrent(w)} frame {frame?.Id} UIA {observation?.Targets.Length} {inspectionError}");
         Console.WriteLine($"OCR {ocrError} {string.Join(" ",screenText?.Regions.Select(r=>r.Text)??[])}");
+        Environment.SetEnvironmentVariable("GP_TEST_CRASH","1");
+        var failed=Desktop.ObserveAsync(w,default);
+        Environment.SetEnvironmentVariable("GP_TEST_CRASH",null);
+        try { await failed; throw new Exception("Worker unexpectedly survived."); }
+        catch(IOException) { Console.WriteLine("Worker crash rejected."); }
         var first=await Desktop.ObserveAsync(w,default);
         Console.WriteLine(string.Join("|",first.Targets.Select(t=>$"{t.Kind}:{t.Label}:{t.Focused}")));
         if (Environment.GetEnvironmentVariable("GP_TEST_VISION") == "1")
@@ -84,12 +129,31 @@ internal sealed partial class PilotForm
             }
             finally { if (!worker.HasExited) worker.Kill(); }
         }
+        mode.SelectedIndex=(int)Mode.Guide;
+        task.Text="highlight Toggle status";
+        demo.Activate();
+        for(int i=0;i<100 && !Desktop.IsCurrent(w);i++) await Task.Delay(150);
+        indicator!.Activate();
+        await Task.Delay(100);
+        await PlanAsync();
+        Console.WriteLine($"after guide fg={Desktop.Foreground} main={Handle} panel={indicator?.Handle} demo={demo.Handle}");
+        Require(history.Text.Contains("Guidance displayed."),"Guide failed. "+history.Text);
+        mode.SelectedIndex=(int)Mode.Copilot;
         var panel=indicator!;
         Require(hotkey && frame != null && first.Workspace, "Missing capture, hotkey or workspace.");
         panel.Activate();
         var controls=panel.Controls[0].Controls.Cast<Control>().ToArray();
-        controls.OfType<TextBox>().Single().Text="type Panel trial then click Practice check";
+        var quick=controls.OfType<TextBox>().Single();
+        await Task.Delay(150);
+        quick.Text="type Discard";
         controls.OfType<Button>().Single(b=>b.Text=="Run").PerformClick();
+        await Task.Delay(120);
+        Require(controls.OfType<Button>().Single(b=>b.Text=="Approve").Visible,"Expected pending approval. "+history.Text);
+        quick.Text="type Panel trial then click Practice check";
+        await Task.Delay(120);
+        Require(!busy && phase==OperatorState.Paused && edit.Text=="","Old approval survived correction.");
+        Console.WriteLine("Correction cancelled pending approval.");
+        controls.OfType<Button>().Single(b=>b.Text=="Replan").PerformClick();
         for(int n=0;n<80 && busy;n++){
             await Task.Delay(100);
             var ok=controls.OfType<Button>().Single(b=>b.Text=="Approve");

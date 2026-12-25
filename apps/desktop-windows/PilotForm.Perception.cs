@@ -92,6 +92,12 @@ internal sealed partial class PilotForm
     private void RefreshPerception()
     {
         if (!consent || pipeline is not { } active || Selected is not { } window) return;
+        if (grant != null && grant.Until<=DateTimeOffset.UtcNow)
+        {
+            Stop();
+            Log("Application permission expired.");
+            return;
+        }
         bool foreground = Desktop.IsCurrent(window);
         if (busy && phase == OperatorState.AwaitingApproval && !foreground &&
             Desktop.Foreground != Handle.ToInt64() && Desktop.Foreground != indicator?.Handle.ToInt64())

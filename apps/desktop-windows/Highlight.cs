@@ -6,7 +6,7 @@ internal sealed class Highlight : Form
     public Highlight(Target target)
     {
         Text = "GroundPilot guidance outline";
-        FormBorderStyle=FormBorderStyle.None; ShowInTaskbar=false; TopMost=true;
+        FormBorderStyle=FormBorderStyle.None; ShowInTaskbar=false;
         StartPosition=FormStartPosition.Manual;
         BackColor=Color.DeepSkyBlue;
         Bounds=new Rectangle(target.X-4,target.Y-4,target.Width+8,target.Height+8);
@@ -23,6 +23,7 @@ internal sealed class Highlight : Form
         Update();
     }
 
+    protected override bool ShowWithoutActivation => true;
     protected override CreateParams CreateParams { get { var p=base.CreateParams; p.ExStyle|=0x08000000|0x20|0x80; return p; } }
     protected override void WndProc(ref Message message)
     {

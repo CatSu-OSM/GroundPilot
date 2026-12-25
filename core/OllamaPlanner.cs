@@ -6,6 +6,23 @@ namespace GroundPilot.Core;
 public sealed class OllamaPlanner(string model) : IPlanner
 {
     private static readonly HttpClient Client = new(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false }) { BaseAddress = new Uri("http://127.0.0.1:11434/"), Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 1024 * 1024 };
+    private record Translation(string Goal);
+    public async Task<string> TranslateAsync(AppKind app,string objective,CancellationToken ct)
+    {
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(25));
+        await RequireLocalAsync(timeout.Token);
+        using var response=await Client.PostAsJsonAsync("api/chat",new {
+            model, stream=false,format="json",keep_alive="5m",options=new {temperature=0,num_predict=128},
+            messages=new[] {
+                new {role="system",content="Return JSON with one string field goal. Translate to one supported objective for the given app. Calculator: calculate A + B, A - B or A * B. Explorer: find Sample.txt in test folder. Notepad: write a test message. Return an empty goal for unrelated requests. Do not add saving or invent numbers."},
+                new {role="user",content=JsonSerializer.Serialize(new {app=app.ToString(),objective})}
+            }
+        },timeout.Token);
+        var result=JsonSerializer.Deserialize<Translation>(await ReadMessageAsync(response,timeout.Token),Protocol.Json);
+        timeout.Token.ThrowIfCancellationRequested();
+        return result?.Goal ?? throw new FormatException("Missing local translation.");
+    }
     public async Task<Proposal> PlanAsync(string instruction, Observation observation, IReadOnlyList<string> history, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);

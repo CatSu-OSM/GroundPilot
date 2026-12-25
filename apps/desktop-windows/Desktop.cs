@@ -133,7 +133,7 @@ internal static class Desktop
             try {
                 var p=item.Current;
                 var b=p.BoundingRectangle;
-                if(!p.IsOffscreen && !p.IsPassword && !b.IsEmpty && double.IsFinite(b.X+b.Y+b.Width+b.Height) && b.Width>1 && b.Height>1)
+                if(p.ControlType != null && !p.IsOffscreen && !p.IsPassword && !b.IsEmpty && double.IsFinite(b.X+b.Y+b.Width+b.Height) && b.Width>1 && b.Height>1)
                 {
                     var id=string.Join(".",item.GetRuntimeId());
                     if(id.Length>0 && !elements.ContainsKey(id))
@@ -145,7 +145,7 @@ internal static class Desktop
                             value=((TogglePattern)toggle).Current.ToggleState.ToString();
                         if (p.ControlType == ControlType.Slider && item.TryGetCurrentPattern(RangeValuePattern.Pattern, out var range))
                             value = ((RangeValuePattern)range).Current.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                        targets.Add(new(id,Limit(p.Name,160),p.ControlType.ProgrammaticName.Replace("ControlType.",""),(int)b.X,(int)b.Y,(int)b.Width,(int)b.Height,p.IsEnabled,false,value,p.HasKeyboardFocus));
+                        targets.Add(new(id,Limit(p.Name,160),p.ControlType?.ProgrammaticName.Replace("ControlType.","") ?? "Unknown",(int)b.X,(int)b.Y,(int)b.Width,(int)b.Height,p.IsEnabled,false,value,p.HasKeyboardFocus,Limit(p.AutomationId,100)));
                         elements.Add(id,item);
                     }
                 }
@@ -169,6 +169,8 @@ internal static class Desktop
     {
         var window = request.Window;
         var (current, elements) = Read(window, default);
+        if (request.Command is { } command)
+            return AppAdapter.Handle(request,command,current,elements);
         if (request.Action is not { } action) return new(current);
         if (request.Mode != Mode.Copilot || !request.Approved || action.Type is "highlight" or "report")
             throw new InvalidOperationException("No execution authority.");
@@ -228,8 +230,16 @@ internal static class Desktop
         && state.Dpi == GetDpiForWindow((nint)state.Window);
     public static bool Hit(WindowChoice window, Point point) =>
         GetAncestor(WindowFromPoint(point), 2).ToInt64() == window.Handle;
-    public static bool RestoreFocus(WindowChoice window) => IsAvailable(window) &&
-        (IsCurrent(window) || SetForegroundWindow((nint)window.Handle));
+    public static bool RestoreFocus(WindowChoice window)
+    {
+        if (!IsAvailable(window)) return false;
+        if (window.Process == Environment.ProcessId && Control.FromHandle((nint)window.Handle) is Form form)
+        {
+            form.Activate();
+            return IsCurrent(window);
+        }
+        return IsCurrent(window) || SetForegroundWindow((nint)window.Handle);
+    }
 
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint window);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern nint GetProp(nint window, string key);

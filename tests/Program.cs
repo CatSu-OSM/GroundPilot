@@ -125,4 +125,19 @@ Equal(false,stopped.Complete);
 Equal(false,stopped.RetryRead(now));
 try { GoalPlanner.Build("delete Sample.txt",grant with { App=AppKind.Explorer },now); throw new Exception("Allowed deletion"); }
 catch(UnauthorizedAccessException){checks++;}
+var files=grant with {App=AppKind.Explorer};
+var browse=GoalPlanner.Build("Find Sample.txt, sort by size in list view",files,now);
+Equal("Size",browse.Steps[2].Expected);
+Equal("List",browse.Steps[1].Expected);
+Equal("Sample.txt",browse.Outcome);
+foreach(var wrong in new[] { files,grant with { Process=42 }, grant with { Window=15 },grant with { Until=now },grant with { Batch=false },grant with { MaxActions=1 } })
+    Expect(false,broker.TaskCheck(Mode.Supervised,wrong,calc with { Scope=wrong },0,permit,snapshot,snapshot,now));
+var foreign=ordinary with { Targets=[target with {Kind="Document"}] };
+Expect(false,broker.Check(Mode.Copilot,foreign,foreign,new("scroll","1","down"),true,now));
+Equal(false,files.Allows(Operation.Undo));
+Equal(false,noteGrant.Allows(Operation.Calculate));
+Equal(false,grant.Allows(Operation.SelectFile));
+Equal("42",GoalPlanner.Build("Compute 6 times 7",grant,now).Outcome);
+Equal("-5",GoalPlanner.Build("Calculate 5 minus 10",grant,now).Outcome);
+Equal("Test",GoalPlanner.Build("Write \"Test\"",noteGrant,now).Outcome);
 Console.WriteLine($"Passed {checks + 1} checks.");

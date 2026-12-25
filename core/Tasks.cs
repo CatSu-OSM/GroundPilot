@@ -3,15 +3,15 @@ using System.Text.RegularExpressions;
 namespace GroundPilot.Core;
 
 public enum AppKind { Notepad, Explorer, Calculator }
-public enum Operation { Write, SelectText, Undo, OpenMenu, CloseMenu, SaveCopy, Navigate, Details, Sort, SelectFile, Calculate }
+public enum Operation { Write, AppendMarker, SelectText, Undo, OpenMenu, CloseMenu, SaveCopy, Navigate, Details, Sort, SelectFile, Calculate }
 public record AppGrant(Guid Session, AppKind App, string Exe, int Process, long Started, long Window,
-    string Folder, bool Edit, bool Save, bool Batch, DateTimeOffset Until, int MaxActions = 16, int Seconds = 60)
+    string Folder, bool Edit, bool Save, bool Batch, DateTimeOffset Until, int MaxActions = 16, int Seconds = 60, int Owner = 0, long OwnerStart = 0)
 {
     public bool Allows(Operation op) => App switch
     {
         AppKind.Notepad => op switch {
             Operation.SaveCopy => Save && Edit,
-            Operation.Write or Operation.Undo => Edit,
+            Operation.Write or Operation.AppendMarker or Operation.Undo => Edit,
             Operation.SelectText or Operation.OpenMenu or Operation.CloseMenu => true,
             _ => false },
         AppKind.Explorer => op is Operation.Navigate or Operation.Details or Operation.Sort or Operation.SelectFile,
@@ -23,7 +23,7 @@ public record TaskStep(Operation Op, string Argument, string Before, string Expe
 {
     public ActionRisk Risk => Op switch {
         Operation.SaveCopy => ActionRisk.Restricted,
-        Operation.Write or Operation.Undo => ActionRisk.Edit,
+        Operation.Write or Operation.AppendMarker or Operation.Undo => ActionRisk.Edit,
         _ => ActionRisk.Navigation };
     public string Control => Op switch {
         Operation.Calculate => "Button", Operation.Navigate or Operation.Sort or Operation.Details => "ShellFolderView",
@@ -95,9 +95,8 @@ public static class GoalPlanner
                     Add(Operation.Write,final,first,final);
                     if (Has("undo"))
                     {
-                        Add(Operation.Undo,"ctrl+z",final,first);
-                        Add(Operation.SelectText,"ctrl+a",first,first);
-                        Add(Operation.Write,final,first,final);
+                        Add(Operation.AppendMarker,"x",final,final+"x");
+                        Add(Operation.Undo,"ctrl+z",final+"x",final);
                     }
                 }
                 if (Has("menu|menus"))
@@ -110,8 +109,10 @@ public static class GoalPlanner
             case AppKind.Explorer:
                 if (!Has("find|select|show|locate|browse")) throw new FormatException("Try find Sample.txt in the test folder.");
                 Add(Operation.Navigate,"Examples","root","Examples");
-                if (Has("details|view")) Add(Operation.Details,"4","Examples","Details");
-                if (Has("sort")) Add(Operation.Sort,"System.ItemNameDisplay","Examples","Name");
+                if (Has("list")) Add(Operation.Details,"3","Examples","List");
+                else if (Has("details|view")) Add(Operation.Details,"4","Examples","Details");
+                if (Has("sort") && Has("size")) Add(Operation.Sort,"System.Size","Examples","Size");
+                else if (Has("sort")) Add(Operation.Sort,"System.ItemNameDisplay","Examples","Name");
                 Add(Operation.SelectFile,"Sample.txt","Examples","Sample.txt");
                 break;
             default: throw new UnauthorizedAccessException();

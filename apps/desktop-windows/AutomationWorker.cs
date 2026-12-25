@@ -6,8 +6,8 @@ using GroundPilot.Core;
 namespace GroundPilot.Windows;
 
 internal record WorkerRequest(WindowChoice Window, Observation? Before = null, Proposal? Action = null,
-    Mode Mode = Mode.Observe, bool Approved = false, uint Stamp = 0);
-internal record WorkerReply(Observation? Snapshot, string? Error = null, bool Physical = false, long DispatchTicks = 0, double OperationMs = 0);
+    Mode Mode = Mode.Observe, bool Approved = false, uint Stamp = 0, TaskCommand? Command = null);
+internal record WorkerReply(Observation? Snapshot, string? Error = null, bool Physical = false, long DispatchTicks = 0, double OperationMs = 0, Evidence? Evidence = null);
 
 internal static class AutomationWorker
 {

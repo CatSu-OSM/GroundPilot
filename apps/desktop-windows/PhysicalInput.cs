@@ -76,6 +76,24 @@ internal static class PhysicalInput
             throw new InvalidOperationException("Windows rejected input.");
     }
 
+    public static void Editor(TaskStep step)
+    {
+        if (new[] { 1,2,4,16,17,18,91,92 }.Any(k=>GetAsyncKeyState(k)<0))
+            throw new InvalidOperationException("Release held keys before starting.");
+        Keys[] keys = step.Op switch {
+            Operation.AppendMarker => [Keys.X],
+            Operation.Undo => [Keys.ControlKey,Keys.Z],
+            Operation.SelectText => [Keys.ControlKey,Keys.A],
+            Operation.OpenMenu => [Keys.Menu,Keys.E],
+            Operation.CloseMenu => [Keys.Escape],
+            _ => throw new UnauthorizedAccessException() };
+        if (keys.Any(k=>GetAsyncKeyState((int)k)<0)) throw new InvalidOperationException("Key already held.");
+        if (step.Op==Operation.AppendMarker) Send(Key(Keys.End,false),Key(Keys.End,true));
+        var up = keys.Reverse().Select(k=>Key(k,true)).ToArray();
+        try { Send([..keys.Select(k=>Key(k,false)),..up]); }
+        catch { Send(up); throw; }
+    }
+
     public static async Task DispatchAsync(WindowChoice window, Observation state, Proposal action, uint stamp, CancellationToken ct)
     {
         var target = state.Targets.Single(t => t.Id == action.TargetId);

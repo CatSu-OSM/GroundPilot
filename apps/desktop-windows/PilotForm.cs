@@ -28,7 +28,7 @@ internal sealed partial class PilotForm : Form
     private readonly List<string> events=[];
     public PilotForm()
     {
-        Text="GroundPilot 0.3 preview"; Size=new(1140,820); MinimumSize=new(900,620);
+        Text="GroundPilot 0.4 preview"; Size=new(1140,820); MinimumSize=new(900,620);
         Font=new Font("Segoe UI",10); BackColor=Color.FromArgb(239,243,248);
         var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(16),ColumnCount=2,RowCount=1};
         layout.ColumnStyles.Add(new(SizeType.Percent,38)); layout.ColumnStyles.Add(new(SizeType.Percent,62));
@@ -43,6 +43,8 @@ internal sealed partial class PilotForm : Form
         Add(Heading("GroundPilot",25)); Add(new Label{Text="Supervised desktop assistant",AutoSize=true});
         Add(Heading("Target window")); Add(windows); Add(Row(Action("Refresh windows",RefreshWindows),Action("Open test window",OpenDemo)));
         Add(Heading("Authority")); mode.Items.AddRange(Enum.GetNames<Mode>());mode.SelectedIndex=0;Add(mode);
+        Add(Row(Action("New Notepad",()=>OpenProfile(AppKind.Notepad)),Action("Test folder",()=>OpenProfile(AppKind.Explorer)),Action("Calculator",()=>OpenProfile(AppKind.Calculator))));
+        Add(Row(Action("Permissions",ReviewProfile),Action("Revoke / reset",Stop)));
         Add(Heading("Planning provider")); provider.Items.AddRange(["Built-in (offline)","Ollama (local)"]);provider.SelectedIndex=0;Add(provider);Add(model);
         Add(visionEnabled);
         Add(Heading("Observation")); var emergency = Action("Stop  •  Ctrl+Shift+F8",Stop); Add(Row(capture,emergency));Add(status);
@@ -61,7 +63,8 @@ internal sealed partial class PilotForm : Form
         visionEnabled.CheckedChanged+=(_,_)=>visionRequest?.Cancel();
         picture.Paint+=DrawAnnotations;
         windows.SelectedIndexChanged+=(_,_)=>Stop();
-        mode.SelectedIndexChanged+=(_,_)=>{if(busy)Stop();};
+        mode.SelectedIndexChanged+=(_,_)=>{if(busy || grant!=null)Stop();};
+        task.TextChanged+=(_,_)=>Correct();
         capture.Click+=(_,_)=>{if(consent)Stop();else StartCapture();};
         plan.Click+=async(_,_)=>await PlanAsync();
         timer.Tick+=(_,_)=>RefreshPerception();
@@ -152,6 +155,7 @@ internal sealed partial class PilotForm : Form
         phase = OperatorState.Observing;
         indicator = new CaptureIndicator(stopKey, Stop, () =>
         {
+            if (grant!=null) { Correct(); phase=OperatorState.Paused; indicator?.Feedback("Task paused. Replan to review again."); return; }
             Stop();
             phase = OperatorState.Paused;
             status.Text = "Paused. Start capture to resume.";
@@ -160,13 +164,14 @@ internal sealed partial class PilotForm : Form
             if (busy || observation == null) { indicator?.Feedback("Wait for a fresh observation."); return; }
             task.Text = text;
             await PlanAsync();
-        });
+        },Correct);
         indicator.FormClosed+=(_,_)=>{if(consent)Stop();};indicator.Show();
         StartPerception(window);
         timer.Start();Log("Capture consent granted for selected window only.");
     }
     private void Stop()
     {
+        grant=null;
         phase = OperatorState.Cancelled;
         session.Cancel();
         try { PhysicalInput.ReleaseDrag(); }
@@ -190,10 +195,12 @@ internal sealed partial class PilotForm : Form
         if(!consent||busy||Selected is not { } w||observation is not { } original)return;
         if(DateTimeOffset.UtcNow-original.At>TimeSpan.FromSeconds(30)){Log("Observation expired; switch back to the target window.");return;}
         using var duration = CancellationTokenSource.CreateLinkedTokenSource(session.Token);
+        indicator?.Objective(task.Text);
+        activeTask=duration;
         var ct=duration.Token;var selectedMode=SelectedMode;busy=true;plan.Enabled=false;
         phase = OperatorState.Planning;
         try{
-            if(selectedMode==Mode.Copilot&&!hotkey)throw new InvalidOperationException("Emergency hotkey registration failed.");
+            if(selectedMode is Mode.Copilot or Mode.Supervised && !hotkey)throw new InvalidOperationException("Emergency hotkey registration failed.");
             if(string.IsNullOrWhiteSpace(task.Text))throw new InvalidOperationException("Enter an instruction.");
             if (visionEnabled.Checked)
             {
@@ -205,6 +212,11 @@ internal sealed partial class PilotForm : Form
                 Log(screenText is { Regions.Count: > 0 } recognized
                     ? "Visible text: " + string.Join(" ", recognized.Regions.Take(120).Select(region => region.Text))
                     : "No current OCR text. Enable OCR and switch to the target.");
+                return;
+            }
+            if (selectedMode==Mode.Supervised)
+            {
+                await RunGoal(w,task.Text,ct);
                 return;
             }
             IPlanner planner=provider.SelectedIndex==0?new LocalPlanner():new OllamaPlanner(model.Text.Trim());
@@ -247,10 +259,12 @@ internal sealed partial class PilotForm : Form
                 _ = overlay.Handle;
             }
             ct.ThrowIfCancellationRequested();
-            if (Desktop.Foreground == Handle.ToInt64() || Desktop.Foreground == indicator?.Handle.ToInt64())
-                Desktop.RestoreFocus(w);
             Log("Waiting for target. Leave mouse and keyboard still.");
             status.Text="Waiting for selected window";
+            await Task.Delay(80,ct);
+            if (Desktop.Foreground == Handle.ToInt64() || Desktop.Foreground == indicator?.Handle.ToInt64() ||
+                Desktop.Foreground == overlay?.Handle.ToInt64())
+                Desktop.RestoreFocus(w);
             var deadline=DateTimeOffset.UtcNow.AddMilliseconds(500);
             while(!Desktop.IsCurrent(w)){ct.ThrowIfCancellationRequested();if(DateTimeOffset.UtcNow>deadline)throw new InvalidOperationException("Target activation timed out.");await Task.Delay(100,ct);}
             uint stamp=Desktop.InputStamp;await Task.Delay(160,ct);
@@ -306,14 +320,16 @@ internal sealed partial class PilotForm : Form
         }
         catch (OperationCanceledException)
         {
-            if (consent && duration.IsCancellationRequested) { phase = OperatorState.Failed; Log("Time budget exhausted."); }
-            else Log("Cancelled.");
+            if (phase is OperatorState.Interrupted or OperatorState.Paused) Log("Task halted. Replan to continue.");
+            else if (consent && duration.IsCancellationRequested) { phase = OperatorState.Failed; Log("Time budget exhausted."); }
+            else { phase=OperatorState.Cancelled; Log("Cancelled."); }
         }catch(Exception ex){phase=OperatorState.Failed;if(!ct.IsCancellationRequested)Log("Stopped: "+ex.Message);}
         finally
         {
             overlay?.Dispose();
             overlay = null;
-            if (!ct.IsCancellationRequested && phase is not (OperatorState.Failed or OperatorState.Cancelled)) phase = OperatorState.Completed;
+            if (!ct.IsCancellationRequested && phase is not (OperatorState.Failed or OperatorState.Cancelled or OperatorState.Interrupted or OperatorState.Paused)) phase = OperatorState.Completed;
+            activeTask=null;
             busy=false;
             plan.Enabled=consent&&observation is not null;
         }

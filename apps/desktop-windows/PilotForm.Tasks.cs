@@ -1,0 +1,114 @@
+using System.Diagnostics;
+using GroundPilot.Core;
+namespace GroundPilot.Windows;
+
+internal sealed partial class PilotForm
+{
+    private AppGrant? grant;
+    private CancellationTokenSource? activeTask;
+    private bool opening;
+    private void Correct()
+    {
+        if(!busy || activeTask==null) return;
+        phase=OperatorState.Paused;
+        activeTask.Cancel();
+    }
+
+    private async void OpenProfile(AppKind app)
+    {
+        if(opening || busy) return;
+        Stop();
+        opening=true;
+        session=new();
+        var ct=session.Token;
+        try
+        {
+            phase=OperatorState.Preparing;
+            Log($"Opening {app} for a supervised session…");
+            var (target,proposal)=await AppScope.Launch(app,ct);
+            ct.ThrowIfCancellationRequested();
+            windows.Items.Clear();
+            windows.Items.Add(target);
+            windows.SelectedIndex=0;
+            mode.SelectedIndex=(int)Mode.Supervised;
+            task.Text=app switch {
+                AppKind.Notepad=>"Write a short test message and correct the spelling",
+                AppKind.Explorer=>"Find Sample.txt in the test folder",
+                _=>"Calculate 12 plus 7" };
+            grant=proposal;
+            ReviewProfile();
+        }
+        catch(OperationCanceledException) { }
+        catch(Exception ex) { Log(ex.Message); }
+        finally { opening=false; }
+    }
+
+    private void ReviewProfile()
+    {
+        if(grant is not { } proposal || Selected is not { } target)
+        {
+            Log("No session permission. Choose New Notepad, Test folder or Calculator.");
+            return;
+        }
+        if(busy) { Correct(); return; }
+        using var dialog=new Form { Text="Application permissions",Width=570,Height=495,StartPosition=FormStartPosition.CenterParent };
+        var layout=new FlowLayoutPanel { Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new Padding(14) };
+        string permissions=proposal.App switch {
+            AppKind.Notepad=>"Disposable document only · Ctrl+A, End, X, Ctrl+Z, Alt+E, Esc. Export creates Result.txt once.",
+            AppKind.Explorer=>"Test folder only · navigate to Examples, List or Details, sort by name or size, select Sample.txt. No shortcuts.",
+            _=>"Standard Calculator buttons only · clear current display, numbers, +, −, ×, equals. No shortcuts." };
+        var edit=new CheckBox{Text="Allow text editing",Checked=proposal.Edit,AutoSize=true,Visible=proposal.App==AppKind.Notepad};
+        var save=new CheckBox{Text="Allow a separately approved export",Checked=proposal.Save,AutoSize=true,Visible=proposal.App==AppKind.Notepad};
+        var batch=new CheckBox{Text="Allow one approval per bounded task",Checked=proposal.Batch,AutoSize=true};
+        var count=new NumericUpDown{Minimum=1,Maximum=16,Value=proposal.MaxActions};
+        var seconds=new NumericUpDown{Minimum=5,Maximum=90,Value=proposal.Seconds};
+        var allow=new Button{Text="Grant and capture",AutoSize=true,DialogResult=DialogResult.OK};
+        var revoke=new Button{Text="Revoke and reset",AutoSize=true,DialogResult=DialogResult.Cancel};
+        var buttons=new FlowLayoutPanel{AutoSize=true};
+        buttons.Controls.AddRange([allow,revoke]);
+        layout.Controls.AddRange([new Label{AutoSize=true,MaximumSize=new(490,0),UseMnemonic=false,
+            Text=$"{proposal.App} · PID {proposal.Owner} · window {proposal.Window}\n{proposal.Exe}\n"+
+                (proposal.App==AppKind.Calculator?"":proposal.Folder+"\n")+permissions+
+                "\n10 minutes. All other operations denied. Stop revokes access."},
+            edit,save,batch,new Label{Text="Maximum actions",AutoSize=true},count,
+            new Label{Text="Seconds per task",AutoSize=true},seconds,buttons]);
+        dialog.Controls.Add(layout);
+        if(dialog.ShowDialog(this)!=DialogResult.OK || grant!=proposal) { Stop(); return; }
+        Stop();
+        grant=proposal with {Edit=edit.Checked, Save=edit.Checked && save.Checked, Batch=batch.Checked,
+            MaxActions=(int)count.Value, Seconds=(int)seconds.Value,Until=DateTimeOffset.UtcNow.AddMinutes(10)};
+        StartCapture();
+        if (!consent) { grant=null; return; }
+        indicator?.Objective(task.Text);
+        Desktop.RestoreFocus(target);
+    }
+
+    private async Task RunGoal(WindowChoice window,string objective,CancellationToken token)
+    {
+        if(grant is not { } scope || scope.Until<=DateTimeOffset.UtcNow || indicator is not { } panel)
+            throw new UnauthorizedAccessException("Open an application profile and grant access first.");
+        var timer=Stopwatch.StartNew();
+        TaskPlan plan;
+        string route="Built-in";
+        try { plan=GoalPlanner.Build(objective,scope,DateTimeOffset.UtcNow); }
+        catch(FormatException) when(provider.SelectedIndex==1)
+        {
+            route="Local translation";
+            string translated=await new OllamaPlanner(model.Text.Trim()).TranslateAsync(scope.App,objective,token);
+            token.ThrowIfCancellationRequested();
+            plan=GoalPlanner.Build(translated,scope,DateTimeOffset.UtcNow);
+            if(plan.Steps.Any(s=>s.Op==Operation.SaveCopy)) throw new UnauthorizedAccessException("Request saving directly.");
+        }
+        token.ThrowIfCancellationRequested();
+        Log($"{route} plan · {timer.Elapsed.TotalMilliseconds:F1} ms · {plan.Steps.Length} steps");
+        bool Restore()
+        {
+            if (grant!=scope || SelectedMode!=Mode.Supervised || !consent) return false;
+            if(Desktop.IsCurrent(window)) return true;
+            return (Desktop.Foreground==Handle.ToInt64() || Desktop.Foreground==panel.Handle.ToInt64()) &&
+                Desktop.RestoreFocus(window);
+        }
+        await new TaskEngine().Run(window,scope,plan,panel.ConfirmAsync,Restore,
+            (next,message)=> { if(!token.IsCancellationRequested) { phase=next; Log(message); } },token);
+    }
+}
