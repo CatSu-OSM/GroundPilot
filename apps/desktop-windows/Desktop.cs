@@ -80,12 +80,12 @@ internal static class Desktop
         return (new(w.Handle,w.Process,Limit(root.Current.Name,200),DateTimeOffset.UtcNow,targets.ToArray()),elements);
     }
     public static Task<Observation> ObserveAsync(WindowChoice w,CancellationToken ct) => Task.Run(()=>Read(w,ct).Observation,ct);
-    public static async Task<Result> ExecuteAsync(WindowChoice w,Observation original,Proposal action,Mode mode,CancellationToken ct)
+    public static async Task<Result> ExecuteAsync(WindowChoice w,Observation original,Proposal action,Mode mode,bool approved,CancellationToken ct)
     {
         var input=InputStamp;
         var result=await Task.Run(() => {
             var fresh=Read(w,ct);
-            var decision=new PermissionBroker().Check(mode,original,fresh.Observation,action,true,DateTimeOffset.UtcNow);
+            var decision=new PermissionBroker().Check(mode,original,fresh.Observation,action,approved,DateTimeOffset.UtcNow);
             if(!decision.Allowed) throw new InvalidOperationException(decision.Reason);
             var target=fresh.Observation.Targets.Single(t=>t.Id==action.TargetId);
             var element=fresh.Elements[target.Id];

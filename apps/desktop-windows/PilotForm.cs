@@ -20,6 +20,7 @@ internal sealed class PilotForm : Form
     private Observation? observation;
     private bool consent,busy,reading,hotkey;
     private Highlight? overlay;
+    private CaptureIndicator? indicator;
     private Form? demo;
     private readonly List<string> events=[];
     public PilotForm()
@@ -73,12 +74,13 @@ internal sealed class PilotForm : Form
     private void StartCapture()
     {
         if(Selected is null){Log("Select a window first.");return;}
-        session.Cancel();session=new();consent=true;capture.Text="Stop capture";status.Text="CAPTURE ON — switch to selected window";status.ForeColor=Color.DarkGreen;timer.Start();Log("Capture consent granted for selected window only.");
+        session.Cancel();session=new();consent=true;capture.Text="Stop capture";status.Text="CAPTURE ON — switch to selected window";status.ForeColor=Color.DarkGreen;
+        indicator=new CaptureIndicator(Stop);indicator.FormClosed+=(_,_)=>{if(consent)Stop();};indicator.Show();timer.Start();Log("Capture consent granted for selected window only.");
     }
     private void Stop()
     {
         session.Cancel();consent=false;timer.Stop();observation=null;plan.Enabled=false;capture.Text="Start capture";status.Text="Capture off / stopped";status.ForeColor=Color.DarkSlateGray;
-        overlay?.Close();overlay=null;var old=picture.Image;picture.Image=null;old?.Dispose();
+        overlay?.Close();overlay=null;var floating=indicator;indicator=null;if(floating is {IsDisposed:false})floating.Close();var old=picture.Image;picture.Image=null;old?.Dispose();
     }
     protected override void WndProc(ref Message m)
     {
@@ -87,7 +89,9 @@ internal sealed class PilotForm : Form
     }
     private async Task RefreshObservationAsync()
     {
-        if(!consent||busy||reading||Selected is not { } w)return;
+        if(!consent||Selected is not { } w)return;
+        indicator?.SetActive(Desktop.IsCurrent(w) && !busy);
+        if(busy||reading)return;
         if(!Desktop.IsCurrent(w)){status.Text="CAPTURE ON — paused while target is not foreground";return;}
         reading=true;var ct=session.Token;
         try{
@@ -117,10 +121,12 @@ internal sealed class PilotForm : Form
             if(!preliminary.Allowed)throw new InvalidOperationException(preliminary.Reason);
             if(proposal.Type=="report"){Log("Report: "+proposal.Text);return;}
             var target=original.Targets.Single(t=>t.Id==proposal.TargetId);
+            bool approved=false;
             if(proposal.Type!="highlight")
             {
                 var detail=proposal.Type=="type_text"?"Replace field contents with:\n"+proposal.Text:"Activate the selected control. This may trigger application changes.";
                 if(MessageBox.Show(this,$"{w.Title}\n{target.Label} ({target.Kind})\n\n{detail}\n\nApprove exactly this action?","Confirm desktop action",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes){Log("Declined.");return;}
+                approved=true;
             }
             ct.ThrowIfCancellationRequested();
             Log("Switch to target within 10 seconds; then leave mouse and keyboard still.");
@@ -139,7 +145,7 @@ internal sealed class PilotForm : Form
             }
             else
             {
-                var result=await Desktop.ExecuteAsync(w,original,proposal,selectedMode,ct);
+                var result=await Desktop.ExecuteAsync(w,original,proposal,selectedMode,approved,ct);
                 Log($"{proposal.Type}: {result.Status} — {result.Detail}");
             }
         }catch(OperationCanceledException){Log("Cancelled.");}catch(Exception ex){Log("Stopped: "+ex.Message);}
