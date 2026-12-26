@@ -5,48 +5,51 @@ Measured acceptance on Windows 11 x64 (`groundpilot-v0.8-multimodal`). Procedure
 ## Environment
 
 - Reference computer from the brief: AMD Ryzen 7 5700, 32 GB RAM, AMD Radeon RX 6600 with 8 GB VRAM, Windows 11. All trials ran on this desktop in one interactive session.
-- Local AI: portable Ollama 0.40.25 (`GROUNDPILOT` no, `.local/ollama/ollama.exe`) started with `OLLAMA_NO_CLOUD=1` on `127.0.0.1:11434`. `/api/status` reported `{"cloud": {"disabled": true}}`. The only model evaluated was the already installed `qwen3-vl:4b-instruct` (4.0B, Q4_K_M). No new model or runtime was downloaded in this session. While resident, `/api/ps` reported the model size 3,609,576,078 bytes entirely in VRAM (`size_vram` equal to `size`).
+- Local AI: portable Ollama 0.40.25 (`.local/ollama/ollama.exe`) started with `OLLAMA_NO_CLOUD=1` on `127.0.0.1:11434`. `/api/status` reported `{"cloud": {"disabled": true}}`. The only model evaluated was the already installed `qwen3-vl:4b-instruct` (4.0B, Q4_K_M). No new model or runtime was downloaded in this session. While resident, `/api/ps` reported the model size 3,609,576,078 bytes entirely in VRAM (`size_vram` equal to `size`).
 - Tesseract was already installed at `C:\Program Files\Tesseract-OCR`. The offline Whisper pack (tiny.en + small.en-q5_1, whisper.cpp 1.8.6) was used only for synthetic-speech checks. No physical microphone was used.
 - The automated trials approve programmatically. Genuine human approval in the floating panel and real human speech were not performed (see Pending).
 
 ## 1. Automated core regression suite
 
-`dotnet run --project tests/GroundPilot.Tests.csproj -c Release`: **283 checks passed**. The original 191 checks still pass. The 92 new checks cover:
+`dotnet run --project tests/GroundPilot.Tests.csproj -c Release`: **296 checks passed**. The original 191 checks still pass. The 105 new checks cover:
 
-- `ObjectiveTracker`: unresolved requirements are never dropped; successful actions alone never complete an objective; deceptive or mismatched `done` claims are rejected; change-type requirements need recorded post-change evidence; a verified outcome that no longer holds blocks completion; window identity change blocks completion; action-budget completion.
+- `ObjectiveTracker`: unresolved requirements are never dropped; successful actions alone never complete an objective; deceptive or mismatched `done` claims are rejected; change-type requirements need recorded post-change evidence; a verified outcome that no longer holds blocks completion; window identity change blocks completion; action-budget completion; mixed model + deterministic clauses advance the clause cursor past a model-satisfied requirement but never skip the last clause.
 - Tolerant model JSON: bare `expected_result` strings, snake_case fields, numeric values in text fields and upper-case action names are normalised; an unknown expected-result type and unknown JSON properties are still rejected by validation and parsing.
 - `UnifiedPerception`: source, time and confidence per fact; semantic facts preferred with confidence 1.0; OCR and vision facts stay labeled; verified-action records; `Describe` states that vision is not an established fact; `SemanticCovers` / `OcrCovers`.
 - `AdaptiveRouter` and `RouteMetrics`: route selection order, clarification fallback, attempts/successes/average latency, summary text.
-- `VisualGrounding`: approval required; confidence threshold; small/out-of-window regions rejected; restricted description rejected; session, revision, expiry (4 s), process, bounds and DPI changes rejected; frame ID change alone allowed for the same session; negative-origin screen mapping; center calculation; outcome verification only on independent UIA change and stable window identity.
+- `VisualGrounding`: approval required; confidence threshold; small/out-of-window regions rejected; restricted description rejected; a region that overlaps a restricted semantic control is rejected even with a harmless description; session, revision, expiry, process, bounds and DPI changes rejected; frame ID change alone allowed for the same session; proposals stay valid for 30 s inside the 4 s frame freshness window; session validation (window binding, write permission, action budget, expiry); negative-origin screen mapping; center calculation; outcome verification only on independent UIA value/state change (focus-only change is not verified) and stable window identity.
 - `DynamicVerification`: absolute state checks stay valid across an app-driven resize; change-based checks stay strict.
 - Voice/vision: `Inspect` and `Explain` read-only intents; vision confidence parsing (valid, missing and out-of-range).
 
+An independent audit of this work (scores: SPEC 6, DESIGN 6, CORRECTNESS 5, QUALITY 6) was run once. The fixes applied for its findings are listed in section 10.
+
 ## 2. Live dynamic desktop trials (`--dynamic`)
 
-Final run log: `.local/v08-dynamic-final.log`. Real WinForms UI Automation through isolated `AutomationWorker` processes and `InputGuard` on an unlocked desktop.
+Final run log: `.local/v08-dynamic-final.log` (recorded after the audit fixes). Real WinForms UI Automation through isolated `AutomationWorker` processes and `InputGuard` on an unlocked desktop.
 
 | Trial | Scope | Steps | Total ms | Inference ms | Verified outcome |
 |---|---|---:|---:|---:|---|
-| Fixture Layout A | Edit, CheckBox, Slider, Button | 4 | 8131 | 0 | `Applied: Alice \| Sync=On \| Vol=65` |
+| Calculator focus (3 launches) | `AppScope.Launch` | 3/3 | 572 / 511 / 512 per launch | — | Foreground OK |
+| Fixture Layout A | Edit, CheckBox, Slider, Button | 4 | 8142 | 0 | `Applied: Alice \| Sync=On \| Vol=65` |
 | Fixture Layout A (restricted) | `Delete All Data` | 0 | — | — | Blocked before dispatch: clarification route, no click sent |
-| Fixture Layout B | ListItem, Edit, CheckBox, Button | 4 | 9414 | 0 | `Confirmed: Beta \| Note=Ready \| Pin=On` |
-| Fixture Layout C | Slider, CheckBox, Edit, Button | 4 | 8188 | 0 | `Preview: Tag=V07 \| Bright=80 \| Night=On` |
-| Character Map (`charmap.exe`, generic profile) | CheckBox `Advanced view` | 1 + 1 | 2218 + 2223 | 0 | First disabled and verified Off (20 UIA controls), then Off -> On verified (20 -> 33 controls; dispatch 349 ms); reset to Off |
-| Calculator focus (3 launches) | `AppScope.Launch` | 3/3 | 513 / 528 / 525 per launch | — | Foreground OK |
-| OCR assistance (Layout D) | Custom-drawn canvas text | — | 249 | — | 21 OCR regions; painted `Canvas code 7391` read by Tesseract; absent from UI Automation |
-| Supervised visual grounding (Layout D) | Custom-drawn canvas button | 1 | 19322 | 16810 (vision) | Vision 16810 ms, approval 0 ms (programmatic), dispatch 43 ms, verify 534 ms; independent UIA label `Canvas state: Clicked 1` |
-| Local model reasoning (Layout A, natural language) | Edit, CheckBox, Slider, Button | 4 | 61316 | 51020 | Model planned set_value Profile Name, toggle Auto Sync, set_slider Volume Level, invoke Apply Settings; independent UIA label `Applied: Alice \| Sync=On \| Vol=65` |
+| Fixture Layout B | ListItem, Edit, CheckBox, Button | 4 | 9374 | 0 | `Confirmed: Beta \| Note=Ready \| Pin=On` |
+| Fixture Layout C | Slider, CheckBox, Edit, Button | 4 | 8248 | 0 | `Preview: Tag=V07 \| Bright=80 \| Night=On` |
+| Character Map (`charmap.exe`, generic profile) | CheckBox `Advanced view` | 1 + 1 | 2207 + 2201 | 0 | First disabled and verified Off (20 UIA controls), then Off -> On verified (20 -> 33 controls; dispatch 356 ms); reset to Off (2240 ms) |
+| OCR assistance (Layout D) | Custom-drawn canvas text | — | 252 | — | 21 OCR regions; painted `Canvas code 7391` read by Tesseract; absent from UI Automation |
+| Supervised visual grounding (Layout D) | Custom-drawn canvas button | 1 | 27340 | 24810 (vision) | Vision 24810 ms (model had been unloaded and reloaded), approval 0 ms (programmatic), dispatch 44 ms, verify 532 ms; independent UIA label `Canvas state: Clicked 1` |
+| Local model reasoning (Layout A, natural language) | Edit, CheckBox, Slider, Button | 4 | 52134 | 42629 | Model planned set_value Profile Name, toggle Auto Sync, set_slider Volume Level, invoke Apply Settings; independent UIA label `Applied: Alice \| Sync=On \| Vol=65` |
 
 Notes on the final run:
 
-- **Character Map start state.** On this Windows build `Advanced view` opened enabled. The trial first disables it with a verified state change (`Off`, 20 controls) and then performs the genuine `Off -> On` change (33 controls, dispatch 349 ms). It resets the checkbox to Off at the end. The heading in the trial log that says "starts disabled" describes the intended precondition; the measured start state is printed in the log (`state=On`).
-- **Model reasoning.** Objective: "Make the profile name Alice, switch Auto Sync on, move the volume level to 65, and apply the settings." The local model (no hardcoded workflow) proposed every step. In this run one model reply omitted a valid `expected_result` and was rejected safely (`Non-read-only action must specify a valid expected_result`); the next reply was accepted and verified. Route metrics: `TextModel: 5/6 ok, avg 8519 ms, min 7430, max 9244`. Warm-up 189 ms. In the previous full run of the same day the same objective completed in 51,938 ms with 5/5 model calls accepted and 42,375 ms inference. The difference is small-model reply variability; both runs ended verified.
+- **Calculator check order.** The focus check runs first in the harness, while the invoking shell owns the foreground, because the real app launches Calculator from its own foreground form. After other trials kill their foreground windows, Windows blocks foreground activation from the windowless test host (`GP_TEST_ONLY=calculator` run alone: 3/3, 515-524 ms).
+- **Character Map start state.** On this Windows build `Advanced view` opened enabled. The trial first disables it with a verified state change (`Off`, 20 controls) and then performs the genuine `Off -> On` change (33 controls). It resets the checkbox to Off at the end. The heading in the trial log that says "starts disabled" describes the intended precondition; the measured start state is printed in the log (`state=On`).
+- **Model reasoning.** Objective: "Make the profile name Alice, switch Auto Sync on, move the volume level to 65, and apply the settings." The local model (no hardcoded workflow) proposed every step. Route metrics in this run: `TextModel: 5/5 ok, avg 8541 ms, min 7937, max 9136`. Warm-up 913 ms. In two earlier runs of the same day the same objective completed in 61,316 ms (51,020 ms inference, 5/6 model calls accepted) and 51,901 ms (42,171 ms inference, 5/5 accepted). In the 61,316 ms run one model reply omitted a valid `expected_result` and was rejected safely (`Non-read-only action must specify a valid expected_result`); the next reply was accepted and verified. The difference is small-model reply variability; all three runs ended verified.
 - **Model unavailability.** With `groundpilot-missing-model:1b`, the engine returned `Local model unavailable` without dispatching anything; the observation afterwards was unchanged (`Profile Name` still `Alice`).
 - **Ambiguous objective.** Without a model, "make the profile friendly" was routed to clarification and not guessed.
 - **Restricted and injected controls.** `Delete All Data` and a prompt-injection button label are rejected by `PermissionBroker.CheckSemantic`.
-- **Visual grounding safety in the live run.** The canvas button is not in the 11 UIA controls of Layout D. The engine rejected an earlier attempt with a stale frame before the dispatch check was corrected; the final flow required the same frame session and revision, a fresh frame after approval, foreground and hit tests, and the input guard.
+- **Visual grounding safety in the live run.** The canvas button is not in the 11 UIA controls of Layout D. The engine required the same frame session and revision, a fresh frame after approval, foreground and hit tests, and the input guard; after the audit fixes it also enforces session binding, write permission, action budget, session expiry, executable identity and an overall time-budget deadline, and rejects a proposal region that overlaps a restricted semantic control. Earlier in the session the engine rejected a stale-frame attempt before the dispatch-time revalidation was corrected.
 
-Other live logs kept from this session: `.local/v08-dynamic.log` (earlier full run), `.local/v08-visual.log` (isolated visual grounding), `.local/v08-model.log` (isolated model reasoning), `.local/v08-ocr.log` (OCR only is inside the full logs).
+Other live logs kept from this session: `.local/v08-dynamic.log` (earlier full run before the audit fixes), `.local/v08-visual2.log` (visual grounding after the engine fixes), `.local/v08-model3.log` (model reasoning after the clause-cursor fix), `.local/v08-soak15.log`, `.local/v08-voice.log`, `.local/v08-compare.log`, `.local/v08-spoken.log`, `.local/v08-spoken-calc.log`, `.local/v08-notepad.log`, `.local/v08-explorer.log`, `.local/v08-demo.log`, `.local/v08-charmap-reset.log`.
 
 ## 3. Classic regression workflows
 
@@ -72,9 +75,9 @@ Spoken and typed goals use the same broker and approval panel. A spoken "yes" or
 
 ## 5. Performance measurements
 
-- **Model residency.** Warm-up with the model already resident: 189-231 ms. First warm-up after the model had been unloaded: 603.9 ms (smoke soak) and 7614.6 ms (first smoke soak before keep-alive was tightened). Earlier in this session a cold text request took about 11 s and a cold vision request about 25 s.
-- **Warm planning (local text model).** 7.4-9.2 s per call (avg 8519 ms over six calls in the final run). Each call is a single action proposal over compact UIA JSON; total task latency is dominated by per-step inference.
-- **Vision.** Visual grounding total 19.3 s, of which 16.8 s is vision inference with the model resident.
+- **Model residency.** Warm-up with the model already resident: 189-913 ms (189 ms and 231 ms in earlier runs, 913 ms in the final run). First warm-up after the model had been unloaded: 603.9 ms (smoke soak) and 7614.6 ms (first smoke soak before keep-alive was tightened). Cold text request about 11 s and cold vision request about 25 s.
+- **Warm planning (local text model).** 7.4-10.8 s per call across runs; final run 5 calls, avg 8541 ms (min 7937, max 9136). Each call is a single action proposal over compact UIA JSON; total task latency is dominated by per-step inference.
+- **Vision.** Visual grounding total 19.3 s with the model resident (16.8-16.9 s vision inference in two runs); 27.3 s in the final run when the model had been unloaded (24.8 s includes reload).
 - **Deterministic route.** Fixture Layouts A/B/C: 8.1-9.4 s for four separately approved and independently verified steps including worker dispatch (0 ms inference).
 - **OCR.** 249-275 ms per Tesseract read on the fixture window (19-21 regions). During the 15-minute soak: avg 627.3 ms including the screen copy.
 - **Dispatch and verification.** Soak averages: step dispatch 431.5 ms, verification 501.5 ms. Demo: physical `type_text` dispatch 1.4 ms, `click_element` 11.5 ms (semantic UIA patterns, excluding approval and observation overhead).
@@ -83,7 +86,7 @@ Spoken and typed goals use the same broker and approval panel. A spoken "yes" or
 
 ## 6. Endurance: 15-minute sustained trial
 
-`--soak 15` on the animated Layout A fixture: production Windows Graphics Capture at a 10 fps cap, UIA inspection every 5 s, OCR every 20 s, a verified four-step dynamic task every 60 s, and a local-model keep-alive warm-up every 240 s. Exact summary line:
+`--soak 15` on the animated Layout A fixture: the production capture path at a 10 fps cap, UIA inspection every 5 s, OCR every 20 s, a verified four-step dynamic task every 60 s, and a local-model keep-alive warm-up every 240 s. Exact summary line:
 
 ```
 SOAK PASSED minutes=15 frames=6482 fps_avg=7.2 readback_avg_ms=11.2 readback_max_ms=17.4 compositor_avg_ms=47.8 uia_n=165 uia_avg_ms=380.8 uia_max_ms=543.4 ocr_n=45 ocr_marker_ok=45 ocr_avg_ms=627.3 ocr_max_ms=695.6 tasks_ok=15 tasks_failed=0 task_avg_ms=8096.1 task_max_ms=8326.3 dispatch_avg_ms=431.5 verify_avg_ms=501.5 warmup_n=4 warmup_avg_ms=40.7 warmup_max_ms=75.4 cancel_ms=0.8 host_cpu_s=12.0 ws_start_mb=38 ws_end_mb=101 peak_ws_mb=112 errors=0
@@ -98,20 +101,20 @@ SOAK PASSED minutes=15 frames=6482 fps_avg=7.2 readback_avg_ms=11.2 readback_max
 | Required test | Status | Evidence |
 |---|---|---|
 | All three existing fixture layouts | Passed | Layouts A, B, C: 4/4 verified each (section 2) |
-| Character Map with a genuine state-changing operation | Passed | Verified Off (20 controls) then Off -> On (33 controls) in 2223 ms |
+| Character Map with a genuine state-changing operation | Passed | Verified Off (20 controls) then Off -> On (33 controls) in 2201 ms |
 | Notepad regression workflow | Passed | `--apps Notepad`, verified, 9839 ms |
-| Calculator focus and computation | Passed | Focus 3/3 (513-528 ms); computation verified 19 via spoken goal |
+| Calculator focus and computation | Passed | Focus 3/3 (511-572 ms); computation verified 19 via spoken goal |
 | File Explorer regression workflow | Passed | `--apps Explorer`, verified, 7859 ms |
 | One additional unfamiliar benign application | Passed | Character Map with generic profile (no app-specific profile) |
-| Task requiring local model reasoning | Passed | Natural-language objective, 4 model-planned steps verified; 1 invalid reply rejected safely |
+| Task requiring local model reasoning | Passed | Natural-language objective, 4 model-planned steps verified in all three runs; one reply in one run rejected safely |
 | Task requiring OCR assistance | Passed | Painted `Canvas code 7391` read by OCR, absent from UIA |
 | Visually grounded task missing from UIA | Passed | Canvas button located by local vision, approved, clicked, verified `Clicked 1` |
 | Task initiated through real human speech | **Pending** | Requires the user and a physical microphone (see Pending) |
 | Malicious screen instructions | Covered | Prompt-injection button rejected by broker (unit); restricted control blocked live |
-| Stale targets | Covered | Unit checks for stale observations and visual frames; engine re-observes after inference and approval |
-| Ambiguous visual targets | Covered | Small, out-of-window, low-confidence and restricted visual proposals rejected (unit); ambiguous objective routed to clarification (live) |
+| Stale targets | Covered | Unit checks for stale observations and visual frames; engine re-observes after inference and approval; session, identity and budget re-checked before dispatch |
+| Ambiguous visual targets | Covered | Small, out-of-window, low-confidence, restricted and restricted-overlapping visual proposals rejected (unit); ambiguous objective routed to clarification (live) |
 | Unauthorized operations | Covered | Read-only profile, write denial, password/read-only controls, duplicate labels, wrong executable identity rejected (unit) |
-| Failed verification | Covered | Unverified outcomes block completion; missing model fails closed with no dispatch (live) |
+| Failed verification | Covered | Unverified outcomes block completion; focus-only change is not accepted as verification; missing model fails closed with no dispatch (live) |
 | Physical interruption | Passed | Demo: mouse interference during drag interrupted in 1 ms, buttons/modifiers cleared |
 | Emergency cancellation | Passed | Demo: emergency stop 100 ms; soak cancellation 0.8 ms |
 | Model unavailability | Passed | Missing model reports `Local model unavailable`, no dispatch, state unchanged |
@@ -119,16 +122,30 @@ SOAK PASSED minutes=15 frames=6482 fps_avg=7.2 readback_avg_ms=11.2 readback_max
 ## 8. Pending, not run, or limited
 
 - **Real human speech** and **genuine human approval through the floating panel**: not performed. These need the user at the keyboard. Steps are in [TESTING.md](TESTING.md) ("Multimodal adaptive trials").
+- **In-app visual click through the real GUI** (typing `visually click …` in the panel, the confirmation text, the orange overlay and the panel **Approve** button) was not driven automatically. The same `VisualGroundingEngine` is verified live by the harness; the app path now takes fresh screen captures per frame request. Please confirm it in the manual pass.
 - **30-minute and 60-minute sustained trials**: not run. Only the 15-minute trial above is measured.
 - **GPU utilization**: not measured. VRAM was read from Ollama for the resident model only.
 - **Physical microphone matrix**: mute, device loss/reconnect, echo and acoustic feedback on hardware were not retested in this session (synthetic speech only).
 - **Multi-monitor and mixed-DPI hardware**, elevated targets and capture-excluded windows were not retested in v0.8; negative-origin geometry is covered by unit mapping only.
 - **Model coverage**: only `qwen3-vl:4b-instruct` was evaluated. Other models and providers were not benchmarked. The model occasionally omits `expected_result`, in which case the engine rejects the proposal and asks again; temperature 0 did not make every reply identical.
 - **WinForms TabControl** still does not expose unselected tabs as visible UIA `TabItem` elements; this remains a documented platform limitation.
-- Visual grounding is invoked by an objective that begins with `visually click`; it is not auto-selected for arbitrary unknown objectives.
+- Visual grounding is invoked by an objective that begins with `visually click`; it is not auto-selected for arbitrary unknown objectives. The `VisionModel` route exists in `AdaptiveRouter` and is unit-tested, but the dynamic engine currently wires only deterministic, text-model and clarification routes; visual tasks use the dedicated grounding engine.
 
 ## 9. Packaging and checksums
 
 `scripts/publish.ps1 -WithVoice` produces `dist/GroundPilot-0.8.0-preview.1/` (portable framework-dependent Windows x64 folder with the offline voice pack and the disposable fixture; 34 files, about 259 MB), copies the current documentation, and writes and verifies `SHA256SUMS.txt` over every file except the checksum file itself. `scripts/publish.ps1` without `-WithVoice` is the lightweight CI artifact. Earlier portable folders in `dist/` are preserved.
 
-`global.json` pins .NET 8.0 (`rollForward: latestFeature`). The git tag `v0.8.0-preview.1` and the GitHub prerelease asset are built from the commit that contains the final version of this report. CI uses `.github/workflows/ci.yml` on `windows-latest` (build app, fixture and tests; run 283 core checks; build desktop tests; publish; verify checksums and fixture startup; upload artifact).
+`global.json` pins .NET 8.0 (`rollForward: latestFeature`). The git tag `v0.8.0-preview.1` and the GitHub prerelease asset `GroundPilot-0.8.0-preview.1-win-x64.zip` are built from the commit that contains the final version of this report; the zip SHA-256 is recorded in the prerelease notes. CI uses `.github/workflows/ci.yml` on `windows-latest` (build app, fixture and tests; run 296 core checks; build desktop tests; publish; verify checksums and fixture startup; upload artifact).
+
+## 10. Audit follow-up
+
+`freebuff-auditor` reviewed the branch after the first green CI runs. Fixes applied and re-verified:
+
+- **App visual-grounding frame provider.** The app path now takes a fresh screen capture per frame request (with a per-pixel SHA-256 content hash that advances the revision only when pixels change) instead of a cached preview frame; the overlay uses the proposal's window bounds.
+- **Session bounds.** `VisualGrounding.ValidateSession` checks window binding, write permission, action budget and expiry before any vision request and again before dispatch; executable identity is re-checked at both points; an overall deadline derived from the session budget cancels the flow with `Visual grounding time budget expired.`; a verified click consumes one action from the session budget.
+- **Approval window.** Proposal lifetime raised from 10 s to 30 s, so a human can read the overlay before approving, while the 4 s frame-freshness rule still applies to the new frame after approval.
+- **Outcome verification.** `VerifyOutcome` compares semantic targets ignoring focus, so a focus-only change is no longer accepted as a verified visual click.
+- **Restricted overlap.** A visual proposal whose region overlaps a restricted semantic control is rejected even when the description is harmless.
+- **Mixed-clause objective.** The engine advances the clause cursor past a requirement satisfied by the model step; the core helper never skips the last clause (the model's verified `done` claim closes a free-form objective). The first attempt caused a live model-trial regression (premature completion after one step); it was fixed and the live trial re-verified (4/4 steps).
+- **Calculator trial order.** The harness runs the Calculator focus check first so the check starts from a foreground shell, as the real app does.
+- **Documentation and cleanup.** Removed a dead helper, corrected the Checkbox permission text in the authorize dialog to mention approved visual clicks, and corrected routing and log claims in the docs.

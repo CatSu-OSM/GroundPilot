@@ -5,16 +5,16 @@ GroundPilot is a local-first Windows desktop assistant built around the [project
 ## What is new in 0.8
 
 - **Unified perception.** `UnifiedPerception` combines UI Automation controls, local OCR text, optional vision observations and recently verified actions into one timestamped state with source confidence. Semantic (UIA) facts win when available; OCR, vision and established facts stay labeled as such. The floating panel shows what GroundPilot understands and which requirements are outstanding.
-- **Adaptive routing.** `AdaptiveRouter` picks the cheapest reliable route: deterministic fast-path, local text model, OCR-assisted reasoning, or user clarification. Route names, success counts and latency are logged per step.
+- **Adaptive routing.** `AdaptiveRouter` selects the cheapest available route: deterministic fast-path, the local text model (with OCR text supplied as context when OCR is enabled), or user clarification when no safe supported operation exists. Route names, success counts and latency are logged per step. Visual tasks use the dedicated visual-grounding path below.
 - **Local model reasoning.** With a local Ollama model selected (for example `qwen3-vl:4b-instruct`), free-form objectives are planned one validated action at a time. The engine re-observes after slow inference and after human approval, never completes an objective with unresolved requirements, and independently verifies every outcome. Unavailable models fail cleanly without dispatch. Leaving the model field warms the model; keep-alive defaults to 5 minutes (`GROUNDPILOT_KEEP_ALIVE`).
-- **Safe visual grounding.** In an authorized write session, an objective that starts with `visually click <description>` (for example `visually click the blue button labeled Canvas Preview Button`) asks the local vision model to locate a visible control that is missing from UI Automation. The proposed region is drawn on a non-activating overlay and needs explicit approval. Dispatch re-checks a fresh frame, the frame session and revision, window identity, geometry, hit testing and human input; the result is verified independently in UI Automation. Low-confidence, ambiguous, restricted or stale targets are rejected.
+- **Safe visual grounding.** In an authorized write session, an objective that starts with `visually click <description>` (for example `visually click the blue button labeled Canvas Preview Button`) asks the local vision model to locate a visible control that is missing from UI Automation. The proposed region is drawn on a non-activating overlay and needs explicit approval within 30 seconds. Dispatch re-checks a fresh frame, the frame session and revision, window identity, executable identity, session expiry and action budget, geometry, hit testing and human input; the result is verified independently in UI Automation. Low-confidence, ambiguous, restricted, restricted-overlapping or stale targets are rejected.
 - **Fixture Layout D** (`--layout D`) adds a custom-drawn canvas button and painted text that UI Automation cannot see, for OCR and visual-grounding trials.
 - **Live trials.** `desktop-tests` adds `--dynamic` trials for Layout D OCR, supervised visual grounding and local model reasoning, plus a `--soak <minutes>` sustained trial that measures capture FPS, UIA, OCR, task dispatch/verification latency, memory, CPU and cancellation latency.
 
 ## Try general-purpose dynamic interaction
 
 1. Launch the disposable multi-layout fixture (`apps\test-fixture\bin\Release\net8.0-windows\GroundPilot.TestFixture.exe --layout A`, or `--layout B` / `--layout C`).
-2. In GroundPilot, select the fixture window and click **Authorize selected…** to inspect its verified executable identity and grant a bounded `Supervised` session (read-only by default; check **Allow bounded control interaction** to permit safe UIA controls).
+2. In GroundPilot, select the fixture window and click **Authorize selected…** to inspect its verified executable identity and grant a bounded `Supervised` session (read-only by default; check **Allow bounded control interaction** to permit safe UIA controls and separately approved single visual clicks).
 3. Try multi-step or single-step natural objectives such as:
    - Layout A: `set Profile Name to "Alice" then check Auto Sync then set slider Volume Level to 65 then click Apply Settings`
    - Layout B: `select Beta then set Item Note to "Ready" then check Pin Item then click Confirm Selection`
@@ -118,7 +118,7 @@ Run `dist\GroundPilot-0.8.0-preview.1\GroundPilot.exe`. This is a framework-depe
 - Observe, Guide and Copilot; one structured proposal at a time, visible approval, re-observation and independent permission checks in the broker and in an isolated worker.
 - Supervised visual grounding for custom-drawn controls: overlay, fresh-frame check, approval, hit-tested click and independent UIA verification.
 - Semantic activation/text replacement and hit-tested mouse fallback, guidance outline, in-memory activity, isolated UI Automation workers and temporary input hooks.
-- A disposable multi-layout test fixture (Layouts A–D) and dependency-free automated core checks (283 checks).
+- A disposable multi-layout test fixture (Layouts A–D) and dependency-free automated core checks (296 checks).
 
 See the [v0.8 acceptance report](docs/acceptance-v0.8.md), [v0.7 acceptance report](docs/acceptance-v0.7.md) and [test procedure](docs/TESTING.md) for measured results and remaining release gates.
 

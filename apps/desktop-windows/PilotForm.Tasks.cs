@@ -173,7 +173,7 @@ internal sealed partial class PilotForm
                 AutoSize = true, MaximumSize = new(490, 0), UseMnemonic = false,
                 Text = $"Window: {target.Title}\nPID {ownerPid} · Handle {target.Handle}\nExecutable: {exe}\n" +
                        (family != null ? $"Package: {family}\n" : "") +
-                       "Default is Read-Only. Enabling interaction permits semantic UIA controls (buttons, text, checkboxes, sliders, lists, tabs, menus) while blocking sensitive/destructive labels. 10 minutes max."
+                       "Default is Read-Only. Enabling interaction permits semantic UIA controls (buttons, text, checkboxes, sliders, lists, tabs, menus) and separately approved single visual clicks on visible custom-drawn controls, while blocking sensitive/destructive labels and controls. 10 minutes max."
             },
             allowWrite, batch,
             new Label { Text = "Maximum actions", AutoSize = true }, count,
@@ -247,16 +247,20 @@ internal sealed partial class PilotForm
         {
             outline?.Dispose();
             outline = null;
-            if (proposal is null || observation is not { } latest) return;
+            if (proposal?.WindowBounds is not { } bounds) return;
             try
             {
-                var screen = VisualGrounding.ToScreen(proposal, latest);
-                outline = new Highlight(new Rectangle(screen.X - 4, screen.Y - 4, screen.Width + 8, screen.Height + 8), Color.Orange);
+                var region = proposal.WindowRegion;
+                outline = new Highlight(new Rectangle(bounds.X + region.X - 4, bounds.Y + region.Y - 4, region.Width + 8, region.Height + 8), Color.Orange);
                 _ = outline.Handle;
                 outline.ShowWithoutTakingFocus();
             }
             catch (Exception ex) { Log("Overlay unavailable: " + ex.Message); }
         }
+        // FreshFrame contract: each call returns a new capture timestamped now; Revision changes only when pixels change.
+        var frameSession = Guid.NewGuid();
+        long frameId = 0, frameRevision = 0;
+        byte[] lastPixels = [];
         try
         {
             var engine = new VisualGroundingEngine();
@@ -264,11 +268,17 @@ internal sealed partial class PilotForm
                 window, active, description,
                 async ct =>
                 {
-                    var info = frame;
-                    if (info is null || picture.Image is not Bitmap bitmap) return null;
-                    using var copy = new Bitmap(bitmap);
-                    byte[] png = await Task.Run(() => EncodeVisionImage(copy, ct), ct);
-                    return new FreshFrame(info, revision, png);
+                    // Static windows can stop producing new WGC frames, so take a fresh screen capture of the window.
+                    if (!Desktop.IsCurrent(window)) return null;
+                    var obs = await Desktop.ObserveAsync(window, ct);
+                    if (obs.Bounds is not { } b) return null;
+                    using var bmp = new Bitmap(b.Width, b.Height);
+                    using (var g = Graphics.FromImage(bmp)) g.CopyFromScreen(b.X, b.Y, 0, 0, new Size(b.Width, b.Height));
+                    byte[] pixels = PixelHash(bmp);
+                    if (!pixels.AsSpan().SequenceEqual(lastPixels)) { lastPixels = pixels; frameRevision++; }
+                    var info = Desktop.FrameGeometry(window, frameSession, ++frameId, DateTimeOffset.UtcNow, b.Width, b.Height);
+                    byte[] png = await Task.Run(() => EncodeVisionImage(bmp, ct), ct);
+                    return new FreshFrame(info, frameRevision, png);
                 },
                 new OllamaPlanner(model.Text.Trim()),
                 (proposal, ct) =>
@@ -284,11 +294,26 @@ internal sealed partial class PilotForm
             Log($"Visual grounding ({result.Status}): {result.Detail} · vision {result.VisionMs:F0} ms · approval {result.ApprovalMs:F0} ms · dispatch {result.DispatchMs:F0} ms · verify {result.VerificationMs:F0} ms");
             if (result.Completed && result.Proposal is { } target)
             {
+                if (dynamicSession == active) dynamicSession = active with { ActionsUsed = active.ActionsUsed + 1 };
                 verifiedActions.Add(new VerifiedActionRecord("visual_click", target.Description, result.Detail, DateTimeOffset.UtcNow));
                 UpdateUnified();
             }
             if (!result.Completed) phase = OperatorState.Failed;
         }
         finally { outline?.Dispose(); outline = null; }
+    }
+
+    private static byte[] PixelHash(Bitmap bitmap)
+    {
+        var data = bitmap.LockBits(new Rectangle(0, 0, bitmap.Width, bitmap.Height),
+            System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        try
+        {
+            int bytes = Math.Abs(data.Stride) * data.Height;
+            byte[] buffer = new byte[bytes];
+            System.Runtime.InteropServices.Marshal.Copy(data.Scan0, buffer, 0, bytes);
+            return System.Security.Cryptography.SHA256.HashData(buffer);
+        }
+        finally { bitmap.UnlockBits(data); }
     }
 }

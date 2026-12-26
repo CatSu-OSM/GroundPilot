@@ -91,6 +91,9 @@ internal sealed class DynamicTaskEngine
                 var currentObs = stepIndex == 0 ? initialObs : await ObserveBoundedAsync(window, token);
                 var planObs = currentObs;
                 if (stepIndex > 0) observations++;
+                // A model step can satisfy an unresolved requirement without advancing the clause cursor.
+                if (requirements.Count == clauses.Length)
+                    nextClause = ObjectiveTracker.NextUnsatisfied(requirements, nextClause, clauses.Length);
                 if (observations > maxObservations)
                     throw new InvalidOperationException("Observation budget exceeded.");
 

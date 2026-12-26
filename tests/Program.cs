@@ -382,6 +382,17 @@ Equal(false, ObjectiveTracker.EvaluateFinalObjective(dynObs, obsAfterEdit with {
     new DynamicProposal("done", ExpectedResult: new(ExpectedOutcomeTypes.ControlValueEquals, "1.1", "Alice"))).AllSatisfied);
 // Budget edge: the deterministic planner reports done once every clause is completed.
 Equal("done", DynamicPlanner.TryPlanDeterministic(multiGoal, dynSession, obsAfterEdit, ["a", "b", "c"])?.Action);
+// Mixed model + deterministic objective: the clause cursor advances past a requirement the model satisfied,
+// but never skips the last clause (the model's verified done claim closes a free-form objective).
+var clauseReqs = new List<ObjectiveRequirement>
+{
+    new("make the profile friendly", new(ExpectedOutcomeTypes.ControlValueEquals, "1.1", "Alice"), Unresolved: false, Satisfied: true),
+    new("set the tag", new(ExpectedOutcomeTypes.ControlValueEquals, "1.10", "X"), Unresolved: false, Satisfied: false),
+    new("click Apply Settings", new(ExpectedOutcomeTypes.StateTextChanged, "1.5"), Unresolved: false, Satisfied: false)
+};
+Equal(1, ObjectiveTracker.NextUnsatisfied(clauseReqs, 0, 3));
+Equal(2, ObjectiveTracker.NextUnsatisfied(clauseReqs.Select(r => r with { Satisfied = true }).ToList(), 0, 3));
+Equal(0, ObjectiveTracker.NextUnsatisfied([clauseReqs[0] with { Satisfied = true }], 0, 1));
 
 // 2. Tolerant model JSON parsing keeps independent validation.
 var tolerant = DynamicPlanner.ParseProposal("""{"action":"set_value","target_id":"1.1","value":"Alice","expected_result":"control_value_equals","reason":"set name","objective_satisfied":false}""");
@@ -445,35 +456,52 @@ Equal(true, routeMetrics.Summary().Contains("TextModel: 1/2 ok"));
 // 5. Safe visual grounding validation.
 var vFrame = new FrameInfo(Guid.NewGuid(), 31, dynNow.AddSeconds(-1), 500, 500, 96, dynObs.Bounds);
 var vVision = new VisionObservation("Blue button labeled Canvas Preview Button", new PixelRegion(40, 120, 300, 64), 0.9);
-var vProposalRaw = VisualGrounding.FromVision(vVision, vFrame, 3, dynObs, proposedAt: dynNow);
+// Layout D has no restricted semantic targets; dynObs has two (Delete All Data, a prompt-injection button).
+var vgObs = dynObs with { Targets = dynObs.Targets.Where(t => !writeProfile.IsRestrictedLabel(t.Label, t.AutomationId)).ToArray() };
+var vProposalRaw = VisualGrounding.FromVision(vVision, vFrame, 3, vgObs, proposedAt: dynNow);
 Equal(true, vProposalRaw is not null);
 var vProposal = vProposalRaw!;
-Equal(true, VisualGrounding.Validate(vProposal, dynObs, vFrame, 3, true, dynNow).Allowed);
-Equal(false, VisualGrounding.Validate(vProposal, dynObs, vFrame, 3, false, dynNow).Allowed);
-Equal(false, VisualGrounding.Validate(vProposal, dynObs, vFrame, 4, true, dynNow).Allowed);
-Equal(false, VisualGrounding.Validate(vProposal, dynObs, vFrame with { Session = Guid.NewGuid() }, 3, true, dynNow).Allowed);
-Equal(true, VisualGrounding.Validate(vProposal, dynObs, vFrame with { Id = 999 }, 3, true, dynNow).Allowed);
-Equal(false, VisualGrounding.Validate(vProposal, dynObs, vFrame, 3, true, dynNow.AddSeconds(4)).Allowed);
-Equal(false, VisualGrounding.Validate(vProposal, dynObs with { Process = 999 }, vFrame, 3, true, dynNow).Allowed);
-Equal(false, VisualGrounding.Validate(vProposal, dynObs with { Bounds = new(5, 5, 500, 500) }, vFrame, 3, true, dynNow).Allowed);
-Equal(false, VisualGrounding.Validate(vProposal, dynObs with { Dpi = 144 }, vFrame, 3, true, dynNow).Allowed);
-Equal(false, VisualGrounding.Validate(vProposal! with { Confidence = 0.4 }, dynObs, vFrame, 3, true, dynNow).Allowed);
-Equal(false, VisualGrounding.Validate(vProposal! with { WindowRegion = new PixelRegion(10, 10, 2, 2) }, dynObs, vFrame, 3, true, dynNow).Allowed);
-Equal(false, VisualGrounding.Validate(vProposal! with { WindowRegion = new PixelRegion(480, 10, 40, 10) }, dynObs, vFrame, 3, true, dynNow).Allowed);
-Equal(false, VisualGrounding.Validate(vProposal! with { Description = "Delete all files button" }, dynObs, vFrame, 3, true, dynNow).Allowed);
-Equal(false, VisualGrounding.Validate(vProposal!, dynObs, vFrame with { Width = 600 }, 3, true, dynNow).Allowed);
-Equal(null, VisualGrounding.FromVision(new VisionObservation("No region", null), vFrame, 3, dynObs));
-Equal(new PixelRegion(40, 120, 300, 64), VisualGrounding.ToScreen(vProposal!, dynObs));
+Equal(true, VisualGrounding.Validate(vProposal, vgObs, vFrame, 3, true, dynNow).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal, vgObs, vFrame, 3, false, dynNow).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal, vgObs, vFrame, 4, true, dynNow).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal, vgObs, vFrame with { Session = Guid.NewGuid() }, 3, true, dynNow).Allowed);
+Equal(true, VisualGrounding.Validate(vProposal, vgObs, vFrame with { Id = 999 }, 3, true, dynNow).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal, vgObs, vFrame, 3, true, dynNow.AddSeconds(4)).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal, vgObs with { Process = 999 }, vFrame, 3, true, dynNow).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal, vgObs with { Bounds = new(5, 5, 500, 500) }, vFrame, 3, true, dynNow).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal, vgObs with { Dpi = 144 }, vFrame, 3, true, dynNow).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal! with { Confidence = 0.4 }, vgObs, vFrame, 3, true, dynNow).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal! with { WindowRegion = new PixelRegion(10, 10, 2, 2) }, vgObs, vFrame, 3, true, dynNow).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal! with { WindowRegion = new PixelRegion(480, 10, 40, 10) }, vgObs, vFrame, 3, true, dynNow).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal! with { Description = "Delete all files button" }, vgObs, vFrame, 3, true, dynNow).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal!, vgObs, vFrame with { Width = 600 }, 3, true, dynNow).Allowed);
+// A harmless description is still rejected when its region overlaps a restricted semantic control.
+Equal(false, VisualGrounding.Validate(vProposal!, dynObs, vFrame, 3, true, dynNow).Allowed);
+// A user may read the overlay for more than ten seconds before approving; the frame must still be fresh.
+Equal(true, VisualGrounding.Validate(vProposal! with { ProposedAt = dynNow.AddSeconds(-11) }, vgObs, vFrame with { At = dynNow }, 3, true, dynNow).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal! with { ProposedAt = dynNow.AddSeconds(-31) }, vgObs, vFrame with { At = dynNow }, 3, true, dynNow).Allowed);
+// Session ownership, write permission, expiry and action budget bound visual clicks.
+Equal(true, VisualGrounding.ValidateSession(dynSession, vgObs, dynNow).Allowed);
+Equal(false, VisualGrounding.ValidateSession(dynSession with { AllowWrite = false }, vgObs, dynNow).Allowed);
+Equal(false, VisualGrounding.ValidateSession(dynSession with { Window = 999 }, vgObs, dynNow).Allowed);
+Equal(false, VisualGrounding.ValidateSession(dynSession with { ActionsUsed = dynSession.MaxActions }, vgObs, dynNow).Allowed);
+Equal(false, VisualGrounding.ValidateSession(dynSession, vgObs, dynNow.AddMinutes(10)).Allowed);
+Equal(null, VisualGrounding.FromVision(new VisionObservation("No region", null), vFrame, 3, vgObs));
+Equal(new PixelRegion(40, 120, 300, 64), VisualGrounding.ToScreen(vProposal!, vgObs));
 Equal((190, 152), VisualGrounding.Center(new PixelRegion(40, 120, 300, 64)));
-var negObs = dynObs with { Bounds = new PixelRegion(-1920, 100, 500, 500) };
+var negObs = vgObs with { Bounds = new PixelRegion(-1920, 100, 500, 500) };
 var negFrame = vFrame with { ScreenBounds = negObs.Bounds };
 var negProposal = VisualGrounding.FromVision(vVision, negFrame, 5, negObs, proposedAt: dynNow)!;
 Equal(new PixelRegion(-1880, 220, 300, 64), VisualGrounding.ToScreen(negProposal, negObs));
 Equal(true, VisualGrounding.Validate(negProposal, negObs, negFrame, 5, true, dynNow).Allowed);
-var vAfter = dynObs with { Targets = [..dynObs.Targets, tBanner with { Label = "Canvas state: Clicked 1" }] };
-Equal(true, VisualGrounding.VerifyOutcome(dynObs, vAfter, 170, 152).Verified);
-Equal(false, VisualGrounding.VerifyOutcome(dynObs, dynObs, 170, 152).Verified);
-Equal(false, VisualGrounding.VerifyOutcome(dynObs, dynObs with { Window = 888 }, 170, 152).Verified);
+var vAfter = vgObs with { Targets = [.. vgObs.Targets, tBanner with { Label = "Canvas state: Clicked 1" }] };
+Equal(true, VisualGrounding.VerifyOutcome(vgObs, vAfter, 170, 152).Verified);
+Equal(false, VisualGrounding.VerifyOutcome(vgObs, vgObs, 170, 152).Verified);
+Equal(false, VisualGrounding.VerifyOutcome(vgObs, vgObs with { Window = 888 }, 170, 152).Verified);
+var vFocusOnly = vgObs with { Targets = vgObs.Targets.Select(t => t with { Focused = !t.Focused }).ToArray() };
+Equal(false, VisualGrounding.VerifyOutcome(vgObs, vFocusOnly, 170, 152).Verified);
+var vValueChanged = vgObs with { Targets = vgObs.Targets.Select(t => t.Id == "1.1" ? t with { Value = "Changed" } : t).ToArray() };
+Equal(true, VisualGrounding.VerifyOutcome(vgObs, vValueChanged, 170, 152).Verified);
 
 // Resized window: absolute state checks stay valid for the same window; change-based checks stay strict.
 var resizedObs = obsAfterEdit with { Bounds = new PixelRegion(0, 0, 500, 430) };

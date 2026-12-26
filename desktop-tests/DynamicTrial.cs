@@ -33,6 +33,11 @@ internal static class DynamicTrial
         string only = Environment.GetEnvironmentVariable("GP_TEST_ONLY") ?? "";
         bool Wants(string name) => only.Length == 0 || only.Equals(name, StringComparison.OrdinalIgnoreCase);
 
+        // Run the Calculator focus check first: while the invoking shell owns the foreground, a foreground
+        // process may start Calculator (like the real app, whose own form is in front). After other trials
+        // kill their foreground windows, Windows blocks foreground activation from this windowless test host.
+        if (Wants("calculator")) await RunCalculatorFocusCheck(3);
+
         if (Wants("layouts"))
         {
             await RunLayout(fixtureExe, "A",
@@ -50,7 +55,6 @@ internal static class DynamicTrial
         }
 
         if (Wants("charmap")) await RunUnfamiliarRealApp();
-        if (Wants("calculator")) await RunCalculatorFocusCheck(3);
         if (Wants("ocr")) await RunOcrTrial(fixtureExe);
         if (Wants("visual")) await RunVisualGroundingTrial(fixtureExe);
         if (Wants("model")) await RunModelReasoningTrial(fixtureExe);

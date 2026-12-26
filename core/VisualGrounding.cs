@@ -28,7 +28,8 @@ public static class VisualGrounding
     public const double MinimumConfidence = 0.7;
     public const int MinimumRegionSize = 4;
     public static readonly TimeSpan FrameFreshness = TimeSpan.FromSeconds(3);
-    public static readonly TimeSpan ProposalLifetime = TimeSpan.FromSeconds(10);
+    // Long enough to read the overlay and click Approve, plus a margin after approval.
+    public static readonly TimeSpan ProposalLifetime = TimeSpan.FromSeconds(30);
 
     public static VisualTargetProposal? FromVision(
         VisionObservation vision,
@@ -56,11 +57,27 @@ public static class VisualGrounding
             proposedAt ?? DateTimeOffset.UtcNow);
     }
 
-    public static bool IsRestrictedDescription(string? description)
+    public static bool IsRestrictedDescription(string? description) => IsRestrictedText(description);
+
+    private static bool IsRestrictedText(string? text)
     {
-        if (string.IsNullOrWhiteSpace(description)) return false;
+        if (string.IsNullOrWhiteSpace(text)) return false;
         return ProfileRegistry.DefaultRestrictedKeywords.Any(keyword =>
-            Regex.IsMatch(description, $@"\b{Regex.Escape(keyword)}\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
+            Regex.IsMatch(text, $@"\b{Regex.Escape(keyword)}\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
+    }
+
+    // A visual click is allowed only inside an active, write-enabled, bounded session for the same window and process.
+    public static VisualGroundingCheck ValidateSession(AuthorizedSession session, Observation observation, DateTimeOffset now)
+    {
+        if (observation.Window == 0 || observation.Window != session.Window || observation.Process != session.Process)
+            return new(false, "Observation does not belong to the authorized window.");
+        if (!session.IsActiveAt(now))
+            return new(false, "Authorized session expired or invalid.");
+        if (session.Profile.ReadOnly || !session.AllowWrite || !session.Profile.AllowsCategory(ActionRisk.Edit))
+            return new(false, "The authorized session does not permit supervised visual interaction.");
+        if (session.RemainingActions <= 0)
+            return new(false, "Session action budget exhausted.");
+        return new(true, "Visual session authorized.");
     }
 
     public static VisualGroundingCheck Validate(
@@ -105,6 +122,15 @@ public static class VisualGrounding
             return new(false, "Proposed region is too small to be a reliable target.");
         if (region.X < 0 || region.Y < 0 || (long)region.X + region.Width > latestFrame.Width || (long)region.Y + region.Height > latestFrame.Height)
             return new(false, "Proposed region is outside the selected-window frame.");
+        // A harmless description must not route a click onto a control that UI Automation marks as restricted.
+        foreach (var target in current.Targets)
+        {
+            if (target.Password || target.Width <= 0 || target.Height <= 0) continue;
+            if (!IsRestrictedText(target.Label) && !IsRestrictedText(target.AutomationId)) continue;
+            if (region.X < target.X + target.Width && target.X < region.X + region.Width &&
+                region.Y < target.Y + target.Height && target.Y < region.Y + region.Height)
+                return new(false, "Proposed region overlaps a restricted semantic control.");
+        }
         if (requireApproval && !approved)
             return new(false, "Explicit per-target approval is required.");
         return new(true, "Visual target validated.");
@@ -133,15 +159,12 @@ public static class VisualGrounding
             return (true, "Control set changed after the visual click.");
         for (int i = 0; i < oldTargets.Length; i++)
         {
-            if (!Target.ExactMatch(oldTargets[i], newTargets[i]))
+            // A focus shift alone is not evidence that the click had its intended effect.
+            if (!Target.EquivalentIgnoringFocus(oldTargets[i], newTargets[i]))
                 return (true, "Control state changed after the visual click.");
         }
         if (before.Title != after.Title)
             return (true, "Window title changed after the visual click.");
         return (false, $"No independent state change observed after the visual click at ({clickX}, {clickY}).");
     }
-
-    public static bool MatchesKeyword(string description, string? label) =>
-        !string.IsNullOrWhiteSpace(label) &&
-        description.Contains(label, StringComparison.OrdinalIgnoreCase);
 }

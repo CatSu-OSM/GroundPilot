@@ -295,6 +295,16 @@ public static class ObjectiveTracker
     public static bool IsChangeType(string type) =>
         type is ExpectedOutcomeTypes.StateTextChanged or ExpectedOutcomeTypes.ControlValueChanged or ExpectedOutcomeTypes.ControlVisible;
 
+    // A model-planned step can satisfy an unresolved requirement without advancing the deterministic clause
+    // cursor; the engine uses this to move on to the next clause that still needs work. It never skips past
+    // the last clause: a single free-form clause is closed only by the model's own verified done claim.
+    public static int NextUnsatisfied(IReadOnlyList<ObjectiveRequirement> requirements, int from, int clauseCount)
+    {
+        int index = Math.Max(0, from);
+        while (index + 1 < clauseCount && index < requirements.Count && requirements[index].Satisfied) index++;
+        return index;
+    }
+
     public static bool IsRequirementSatisfiedOn(Observation obs, ExpectedOutcome expected)
     {
         var target = expected.TargetId != null ? obs.Targets.SingleOrDefault(t => t.Id == expected.TargetId) : null;

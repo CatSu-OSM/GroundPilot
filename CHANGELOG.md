@@ -9,7 +9,8 @@
 - Added safe supervised visual grounding (`core/VisualGrounding.cs`, `apps/desktop-windows/VisualGroundingEngine.cs`): fresh frame, local vision proposal with confidence, overlay, explicit approval, session/revision/freshness checks, hit-tested click with input guard, and independent UIA verification.
 - Added Fixture Layout D (painted canvas text and button absent from UIA, opt-in `--animate` for capture benchmarks) and live `--dynamic` trials for OCR, visual grounding and natural-language model reasoning.
 - Added synthetic voice regression results (`--voice`, `--compare`, `--spoken Notepad|Calculator`) and a `--soak <minutes>` sustained trial (capture FPS, UIA/OCR/task latencies, model warm-up, memory, CPU, cancellation).
-- Expanded core regression suite to 283 checks. See [v0.8 acceptance report](docs/acceptance-v0.8.md).
+- Hardened after an independent audit: fresh screen-capture frame provider in the app path, visual-grounding session/identity/budget/deadline checks before inference and before dispatch, 30 s approval window, restricted-overlap rejection, focus-only outcome rejected, and mixed model/deterministic clause progression.
+- Expanded core regression suite to 296 checks. See [v0.8 acceptance report](docs/acceptance-v0.8.md).
 
 ## 0.7.0-preview.2 — generalized validation and reliability
 
