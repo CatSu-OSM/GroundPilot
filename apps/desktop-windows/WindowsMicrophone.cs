@@ -104,9 +104,9 @@ internal sealed class WindowsMicrophone : IAudioCaptureProvider
         finally
         {
             waveInReset(handle);
-            foreach(nint ptr in buffers)
-                if(waveInUnprepareHeader(handle,ptr,size)==0) Marshal.FreeHGlobal(ptr);
+            foreach(nint ptr in buffers) waveInUnprepareHeader(handle,ptr,size);
             waveInClose(handle);
+            foreach(nint ptr in buffers) Marshal.FreeHGlobal(ptr);
         }
     }
 }

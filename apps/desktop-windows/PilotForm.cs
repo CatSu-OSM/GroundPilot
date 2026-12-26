@@ -28,7 +28,7 @@ internal sealed partial class PilotForm : Form
     private readonly List<string> events=[];
     public PilotForm()
     {
-        Text="GroundPilot 0.6 preview"; Size=new(1140,820); MinimumSize=new(900,620);
+        Text="GroundPilot 0.7 preview"; Size=new(1140,820); MinimumSize=new(900,620);
         Font=new Font("Segoe UI",10); BackColor=Color.FromArgb(239,243,248);
         var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(16),ColumnCount=2,RowCount=1};
         layout.ColumnStyles.Add(new(SizeType.Percent,38)); layout.ColumnStyles.Add(new(SizeType.Percent,62));
@@ -44,7 +44,7 @@ internal sealed partial class PilotForm : Form
         Add(Heading("Target window")); Add(windows); Add(Row(Action("Refresh windows",RefreshWindows),Action("Open test window",OpenDemo)));
         Add(Heading("Authority")); mode.Items.AddRange(Enum.GetNames<Mode>());mode.SelectedIndex=0;Add(mode);
         Add(Row(Action("New Notepad",()=>OpenProfile(AppKind.Notepad)),Action("Test folder",()=>OpenProfile(AppKind.Explorer)),Action("Calculator",()=>OpenProfile(AppKind.Calculator))));
-        Add(Row(Action("Permissions",ReviewProfile),Action("Revoke / reset",Stop)));
+        Add(Row(Action("Authorize selected…",AuthorizeSelectedWindow),Action("Permissions",ReviewProfile),Action("Revoke / reset",Stop)));
         Add(Heading("Planning provider")); provider.Items.AddRange(["Built-in (offline)","Ollama (local)"]);provider.SelectedIndex=0;Add(provider);Add(model);
         Add(visionEnabled);
         Add(Heading("Observation")); var emergency = Action("Stop  •  Ctrl+Shift+F8",Stop); Add(Row(capture,emergency));Add(status);
@@ -63,7 +63,7 @@ internal sealed partial class PilotForm : Form
         visionEnabled.CheckedChanged+=(_,_)=>visionRequest?.Cancel();
         picture.Paint+=DrawAnnotations;
         windows.SelectedIndexChanged+=(_,_)=>Stop();
-        mode.SelectedIndexChanged+=(_,_)=>{if(busy || grant!=null)Stop(); else InstructionChanged();};
+        mode.SelectedIndexChanged+=(_,_)=>{if(busy || grant!=null || dynamicSession!=null)Stop(); else InstructionChanged();};
         task.TextChanged+=(_,_)=>InstructionChanged();
         capture.Click+=(_,_)=>{if(consent)Stop();else StartCapture();};
         plan.Click+=async(_,_)=>await PlanAsync();
@@ -155,7 +155,7 @@ internal sealed partial class PilotForm : Form
         phase = OperatorState.Observing;
         indicator = new CaptureIndicator(stopKey, Stop, () =>
         {
-            if (grant!=null) { turn++; indicator?.Voice.Discard(); Correct(); phase=OperatorState.Paused; indicator?.Feedback("Task paused. Replan to review again."); return; }
+            if (grant!=null || dynamicSession!=null) { turn++; indicator?.Voice.Discard(); Correct(); phase=OperatorState.Paused; indicator?.Feedback("Task paused. Replan to review again."); return; }
             Stop();
             phase = OperatorState.Paused;
             status.Text = "Paused. Start capture to resume.";
@@ -164,7 +164,7 @@ internal sealed partial class PilotForm : Form
             if (busy || observation == null) { indicator?.Feedback("Wait for a fresh observation."); return; }
             task.Text = text;
             await PlanAsync();
-        },InstructionChanged,grant?.App.ToString() ?? window.Title,voiceInput);
+        },InstructionChanged,grant?.App.ToString() ?? dynamicSession?.Profile.DisplayName ?? window.Title,voiceInput);
         ConnectVoice(indicator);
         indicator.FormClosed+=(_,_)=>{if(consent)Stop();};indicator.Show();
         StartPerception(window);
@@ -174,6 +174,7 @@ internal sealed partial class PilotForm : Form
     {
         indicator?.Voice.Mute();
         grant=null;
+        dynamicSession=null;
         phase = OperatorState.Cancelled;
         session.Cancel();
         try { PhysicalInput.ReleaseDrag(); }
@@ -224,7 +225,10 @@ internal sealed partial class PilotForm : Form
             bool localReport=spoken && task.Text=="inspect";
             if (selectedMode==Mode.Supervised && !localReport)
             {
-                await RunGoal(w,task.Text,ct,spoken);
+                if (dynamicSession != null && grant == null)
+                    await RunDynamicGoal(w, task.Text, ct, spoken);
+                else
+                    await RunGoal(w,task.Text,ct,spoken);
                 return;
             }
             IPlanner planner=spoken || provider.SelectedIndex==0?new LocalPlanner():new OllamaPlanner(model.Text.Trim());

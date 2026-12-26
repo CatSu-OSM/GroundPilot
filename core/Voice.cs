@@ -7,7 +7,7 @@ public record AudioDevice(int Id,string Name)
     public override string ToString()=>Name;
 }
 public record Transcript(string Text, bool Final, double? Confidence=null);
-public enum VoiceIntent { Review, Goal, Inspect, Read, Guide, Pause, Stop, Reset, Resume, Mute }
+public enum VoiceIntent { Review, Goal, DynamicGoal, Inspect, Read, Guide, Pause, Stop, Reset, Resume, Mute }
 public record Spoken(VoiceIntent Intent, string Text="");
 public interface IAudioCaptureProvider
 {
@@ -63,6 +63,8 @@ public static class VoiceCommands
         string math=Regex.Replace(lower,@"\b[a-z]+\b",m=> Array.IndexOf(Numbers,m.Value) is int n && n>=0 ? n.ToString() : m.Value);
         if(Regex.IsMatch(math,@"^(?:(?:calculate|compute|what is) )?[0-9]{1,4}\s*(?:plus|minus|times|\+|-|x|\*)\s*[0-9]{1,4}$"))
             return new(VoiceIntent.Goal,math);
+        if(Regex.IsMatch(lower,@"^(?:set|type|enter|click|press|invoke|check|uncheck|toggle|select|choose|switch to|open tab|expand|collapse|focus|slider)\s+.+$"))
+            return new(VoiceIntent.DynamicGoal,text);
         return new(VoiceIntent.Review,text);
     }
 }

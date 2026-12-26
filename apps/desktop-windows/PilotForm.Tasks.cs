@@ -5,6 +5,7 @@ namespace GroundPilot.Windows;
 internal sealed partial class PilotForm
 {
     private AppGrant? grant;
+    private AuthorizedSession? dynamicSession;
     private CancellationTokenSource? activeTask;
     private bool opening;
     private void Correct()
@@ -133,5 +134,94 @@ internal sealed partial class PilotForm
         }
         await new TaskEngine().Run(window,scope,plan,panel.ConfirmAsync,Restore,
             (next,message)=> { if(!token.IsCancellationRequested) { phase=next; Log(message); } },token);
+    }
+
+    private void AuthorizeSelectedWindow()
+    {
+        if (busy) { Correct(); return; }
+        if (Selected is not { } target)
+        {
+            Log("Select a window first.");
+            return;
+        }
+        string exe;
+        string? family;
+        int ownerPid;
+        long ownerStart;
+        try
+        {
+            (exe, family, ownerPid, ownerStart) = SemanticAdapter.InspectWindowIdentity(target);
+        }
+        catch (Exception ex)
+        {
+            Log("Cannot authorize window: " + ex.Message);
+            return;
+        }
+
+        using var dialog = new Form { Text = "Authorize window profile", Width = 570, Height = 460, StartPosition = FormStartPosition.CenterParent };
+        var layout = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(14) };
+        var allowWrite = new CheckBox { Text = "Allow bounded control interaction (non-restricted controls only)", Checked = false, AutoSize = true };
+        var batch = new CheckBox { Text = "Allow batch? (Off: per-step approval required)", Checked = false, AutoSize = true, Enabled = false };
+        var count = new NumericUpDown { Minimum = 1, Maximum = 16, Value = 8 };
+        var seconds = new NumericUpDown { Minimum = 10, Maximum = 90, Value = 60 };
+        var allow = new Button { Text = "Grant and capture", AutoSize = true, DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
+        var buttons = new FlowLayoutPanel { AutoSize = true };
+        buttons.Controls.AddRange([allow, cancel]);
+        layout.Controls.AddRange([
+            new Label {
+                AutoSize = true, MaximumSize = new(490, 0), UseMnemonic = false,
+                Text = $"Window: {target.Title}\nPID {ownerPid} · Handle {target.Handle}\nExecutable: {exe}\n" +
+                       (family != null ? $"Package: {family}\n" : "") +
+                       "Default is Read-Only. Enabling interaction permits semantic UIA controls (buttons, text, checkboxes, sliders, lists, tabs, menus) while blocking sensitive/destructive labels. 10 minutes max."
+            },
+            allowWrite, batch,
+            new Label { Text = "Maximum actions", AutoSize = true }, count,
+            new Label { Text = "Seconds per task", AutoSize = true }, seconds,
+            buttons
+        ]);
+        dialog.Controls.Add(layout);
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+        Stop();
+        var profile = allowWrite.Checked
+            ? ProfileRegistry.SupervisedControls("user-authorized-controls", Path.GetFileNameWithoutExtension(exe), exe, family, allowWrite: true)
+            : ProfileRegistry.ReadOnlyDefault(exe, family, Path.GetFileNameWithoutExtension(exe) + " (Read-Only)");
+        dynamicSession = new AuthorizedSession(
+            Guid.NewGuid(), profile, target.Handle, target.Process, ownerStart, ownerPid, ownerStart,
+            exe, null, DateTimeOffset.UtcNow.AddMinutes(10), (int)count.Value, (int)seconds.Value,
+            BatchApproval: false, AllowWrite: allowWrite.Checked);
+        mode.SelectedIndex = (int)Mode.Supervised;
+        StartCapture();
+        if (!consent) { dynamicSession = null; return; }
+        indicator?.Objective(task.Text);
+        Desktop.RestoreFocus(target);
+    }
+
+    private async Task RunDynamicGoal(WindowChoice window, string objective, CancellationToken token, bool spoken)
+    {
+        if (dynamicSession is not { } active || active.ExpiresAt <= DateTimeOffset.UtcNow || indicator is not { } panel)
+            throw new UnauthorizedAccessException("Authorize a window profile first.");
+
+        OllamaDynamicPlanner? modelPlanner = !spoken && provider.SelectedIndex == 1 && !string.IsNullOrWhiteSpace(model.Text)
+            ? new OllamaDynamicPlanner(model.Text.Trim())
+            : null;
+
+        bool Restore()
+        {
+            if (dynamicSession != active || SelectedMode != Mode.Supervised || !consent) return false;
+            if (Desktop.IsCurrent(window)) return true;
+            return (Desktop.Foreground == Handle.ToInt64() || Desktop.Foreground == panel.Handle.ToInt64()) &&
+                   Desktop.RestoreFocus(window);
+        }
+
+        var result = await new DynamicTaskEngine().RunAsync(
+            window, active, objective, modelPlanner,
+            () => screenText?.Regions.Take(12).Select(r => r.Text).ToArray(),
+            panel.ConfirmAsync, Restore,
+            (next, message) => { if (!token.IsCancellationRequested) { phase = next; Log(message); } },
+            token);
+
+        Log($"Dynamic summary: {result.Summary} · total {result.TotalMs:F0} ms (inference {result.TotalInferenceMs:F0} ms, dispatch {result.TotalDispatchMs:F0} ms)");
     }
 }

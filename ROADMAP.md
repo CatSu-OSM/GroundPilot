@@ -1,6 +1,6 @@
 # Roadmap
 
-The blueprint remains the source of truth for the full MVP. The current development build is 0.6.0-preview.1.
+The blueprint remains the source of truth for the full MVP. The current development build is 0.7.0-preview.1.
 
 | Milestone | Status |
 |---|---|
@@ -22,6 +22,6 @@ Next validate human speech, feedback and hardware interruption, measure sustaine
 
 [v0.4 acceptance](docs/acceptance-v0.4.md) tracks observed results and release gates for mixed DPI, protected windows, focus and interruption, and sustained capture performance. [v0.2 acceptance and benchmarks](docs/acceptance-v0.2.md)
 
-## 0.6 preview
+## 0.7 preview
 
-Validate live conversational interruption and noise handling, extend typed substitution planning to other independently verifiable profiles and test more hardware. Keep resident recognition optional until repeated trials show a benefit. See [benchmark report](docs/acceptance-v0.6.md).
+Generalized application profiles, universal semantic UIA operations, dynamic planning and verification, multi-layout disposable test fixture, and voice-driven dynamic tasks. Interactive desktop, hardware interruption, human speech, local Ollama dynamic planning, and sustained endurance trials remain open release gates. See [v0.7 acceptance report](docs/acceptance-v0.7.md).

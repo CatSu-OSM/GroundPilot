@@ -8,6 +8,7 @@ internal sealed class CaptureIndicator : Form
     private readonly Label activity=new(){AutoSize=true,ForeColor=Color.DarkSlateGray};
     public void Activity(string value)=>activity.Text=value;
     private readonly Label goal = new() { AutoSize=true,MaximumSize=new(330,0),UseMnemonic=false };
+    private readonly Label verifiedOutcome = new() { AutoSize = true, MaximumSize = new(330, 0), ForeColor = Color.DarkBlue, UseMnemonic = false };
     private readonly Label feedback = new() { AutoSize = true, MaximumSize = new(330,0), UseMnemonic = false };
     private readonly TextBox instruction = new() { Width = 240, AccessibleName = "Quick instruction", PlaceholderText = "Enter one instruction" };
     private readonly Button run = new() { Text = "Run", AutoSize = true };
@@ -36,9 +37,9 @@ internal sealed class CaptureIndicator : Form
             button.Click += (_,_) => action();
             return button;
         }
-        panel.Controls.AddRange([Command("Stop", stop), Command("Pause", pause), Command("Main", expand), status, app, activity, Voice, goal, instruction, run, feedback, approve, reject,
+        panel.Controls.AddRange([Command("Stop", stop), Command("Pause", pause), Command("Main", expand), status, app, activity, Voice, goal, instruction, run, verifiedOutcome, feedback, approve, reject,
             Command("Replan", () => submit(instruction.Text))]);
-        foreach (var control in new Control[] {status,app,activity,Voice,goal,run,feedback,reject}) panel.SetFlowBreak(control,true);
+        foreach (var control in new Control[] {status,app,activity,Voice,goal,run,verifiedOutcome,feedback,reject}) panel.SetFlowBreak(control,true);
         Controls.Add(panel);
         instruction.TextChanged += (_,_) => changed();
         run.Click += (_,_) => submit(instruction.Text);
@@ -59,6 +60,8 @@ internal sealed class CaptureIndicator : Form
     }
     public void Feedback(string text)
     {
+        if (text.StartsWith("Verified ", StringComparison.OrdinalIgnoreCase) || text.StartsWith("Completed", StringComparison.OrdinalIgnoreCase))
+            verifiedOutcome.Text = text.Length > 140 ? text[..140] + "…" : text;
         if (pending == null) feedback.Text = text.Length > 155 ? text[..155] + "…" : text;
     }
     public async Task<bool> ConfirmAsync(string details, CancellationToken token)

@@ -22,6 +22,10 @@ Audio can be spoofed. Nearby people and recordings can interrupt work or propose
 
 Use only trusted Windows speech providers, model files, installation directories and executable paths. The pack installer verifies SHA-256 pins at installation. No runtime integrity check or sandbox protects against local replacement. Do not run elevated. Playback suppression is a timing guard and cannot guarantee rejection of delayed echoes.
 
+## Dynamic profiles and semantic planning
+
+Unprofiled windows remain read-only (`ProfileRegistry.ReadOnlyDefault`). Using **Authorize selected…** inspects the window's executable path and package family and creates a bounded `AuthorizedSession` (10 minutes max, 1–16 actions). Application identity is never inferred from window titles alone. All dynamic proposals—whether deterministic or from `OllamaDynamicPlanner`—are treated as untrusted and validated by `PermissionBroker.CheckSemantic` against observed UIA patterns, control bounds, non-password/non-read-only flags, and restricted operation keywords before approval and again in `SemanticAdapter`. OCR and visual observations remain supplemental and never authorize actions or waive semantic verification.
+
 ## Adaptive edits
 
 Treat the model's chosen replacement as untrusted even if it compiles. Review all resulting text. Only a typed adapt request with the local provider and an editable disposable Notepad grant can enter this path. Ambiguous or missing source text fails. Execution validates the original note again. Unknown JSON properties fail parsing. Capability summaries convey no authority. The experimental native worker checks the pinned Windows x64 whisper DLL digest. Keep the whole installation directory trusted.

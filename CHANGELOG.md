@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0-preview.1 — general-purpose supervised interaction
+
+- Added generic `AppProfile` and `AuthorizedSession` with `Authorize selected…` identity-verified window authorization (read-only by default).
+- Enriched UIA `Target` observations with live supported patterns, read-only, expand/collapse, selection, toggle, and range metadata.
+- Added universal semantic operations (`SemanticOp`, `SemanticAdapter`) and `PermissionBroker.CheckSemantic` with restricted-label and pattern validation.
+- Added `DynamicPlanner`, `OllamaDynamicPlanner`, `DynamicVerification` (10 semantic outcome types), and `DynamicTaskEngine` with separate planning, inference, approval, dispatch, and verification timings.
+- Added disposable multi-layout test fixture (`apps/test-fixture`, Layouts A, B, and C) and routed `VoiceIntent.DynamicGoal` through the shared permission broker.
+- Improved Calculator foreground focus retries, mixed-DPI pointer tolerance, WinMM buffer cleanup on mic disconnect, and `CaptureIndicator` verified-outcome display.
+- Expanded core regression suite from 140 to 182 checks. See [v0.7 acceptance report](docs/acceptance-v0.7.md).
+
 ## 0.6.0-preview.1 — adaptive editing
 
 - Added exact multi-edit composition and opt-in local model substitutions on disposable notes.

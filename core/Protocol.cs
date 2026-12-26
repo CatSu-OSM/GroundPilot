@@ -4,7 +4,38 @@ using System.Text.Json.Serialization;
 namespace GroundPilot.Core;
 
 public enum Mode { Observe, Guide, Copilot, Supervised }
-public sealed record Target(string Id, string Label, string Kind, int X, int Y, int Width, int Height, bool Enabled, bool Password, string? Value, bool Focused = false, string AutomationId = "");
+public sealed record Target(
+    string Id,
+    string Label,
+    string Kind,
+    int X,
+    int Y,
+    int Width,
+    int Height,
+    bool Enabled,
+    bool Password,
+    string? Value,
+    bool Focused = false,
+    string AutomationId = "",
+    string[]? Patterns = null,
+    bool IsReadOnly = false,
+    bool? Expanded = null,
+    bool? Selected = null,
+    string? ToggleState = null,
+    double? RangeValue = null,
+    double? RangeMin = null,
+    double? RangeMax = null)
+{
+    public bool HasPattern(string pattern) =>
+        Patterns != null && Patterns.Any(p => p.Equals(pattern, StringComparison.OrdinalIgnoreCase));
+
+    public static bool EquivalentIgnoringFocus(Target a, Target b) =>
+        a with { Focused = b.Focused, Patterns = b.Patterns } == b &&
+        (a.Patterns ?? []).SequenceEqual(b.Patterns ?? [], StringComparer.OrdinalIgnoreCase);
+
+    public static bool ExactMatch(Target a, Target b) =>
+        a.Focused == b.Focused && EquivalentIgnoringFocus(a, b);
+}
 public sealed record Observation(long Window, int Process, string Title, DateTimeOffset At, Target[] Targets, PixelRegion? Bounds = null, uint Dpi = 0, bool Workspace = false);
 public enum ActionKind { Unknown, Report, Highlight, Click, ReplaceText, Press, Scroll, Slider, Move, DoubleClick, RightClick, Drag, Tap }
 public sealed record Proposal(string Type, string? TargetId = null, string? Text = null, int Version = 1, string? Expected = null)
@@ -47,7 +78,7 @@ public sealed partial class PermissionBroker
         if (priorMatches.Length != 1 || currentMatches.Length != 1) return new(false, "Target identity missing or ambiguous.");
         var old = priorMatches[0];
         var fresh = currentMatches[0];
-        if (old is null || fresh is null || old with { Focused = fresh.Focused } != fresh || fresh.Password || !fresh.Enabled) return new(false, "Target unavailable, changed, disabled or sensitive.");
+        if (old is null || fresh is null || !Target.EquivalentIgnoringFocus(old, fresh) || fresh.Password || !fresh.Enabled) return new(false, "Target unavailable, changed, disabled or sensitive.");
         if (fresh.Width <= 0 || fresh.Height <= 0) return new(false, "Target has no visible bounds.");
         if (action.Type == "highlight") return new(true, "Guidance only.");
         if (action.Kind == ActionKind.Press && !old.Focused) return new(false, "Original control lacked focus.");
@@ -96,7 +127,11 @@ public static class Verification
                 ? new("verified", "Observed exact requested text.")
                 : new("unverified", "Text dispatched but exact resulting value could not be observed.");
         // Changes in traversal order alone do not establish a change in UI state.
-        return !before.Targets.OrderBy(t => t.Id).SequenceEqual(after.Targets.OrderBy(t => t.Id)) || before.Title != after.Title
+        var beforeOrdered = before.Targets.OrderBy(t => t.Id).ToArray();
+        var afterOrdered = after.Targets.OrderBy(t => t.Id).ToArray();
+        bool targetsChanged = beforeOrdered.Length != afterOrdered.Length ||
+            beforeOrdered.Zip(afterOrdered).Any(pair => !Target.ExactMatch(pair.First, pair.Second));
+        return targetsChanged || before.Title != after.Title
             ? new("changed", "UI changed after action; intended outcome needs user verification.")
             : new("unverified", "No semantic change observed; inspect before continuing.");
     }

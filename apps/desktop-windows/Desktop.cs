@@ -139,13 +139,61 @@ internal static class Desktop
                     if(id.Length>0 && !elements.ContainsKey(id))
                     {
                         string? value=null;
-                        if((p.ControlType==ControlType.Edit || p.ControlType == ControlType.Slider) && item.TryGetCurrentPattern(ValuePattern.Pattern,out var v))
-                            value=Limit(((ValuePattern)v).Current.Value,512);
-                        if(p.ControlType==ControlType.CheckBox && item.TryGetCurrentPattern(TogglePattern.Pattern,out var toggle))
-                            value=((TogglePattern)toggle).Current.ToggleState.ToString();
-                        if (p.ControlType == ControlType.Slider && item.TryGetCurrentPattern(RangeValuePattern.Pattern, out var range))
-                            value = ((RangeValuePattern)range).Current.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                        targets.Add(new(id,Limit(p.Name,160),p.ControlType?.ProgrammaticName.Replace("ControlType.","") ?? "Unknown",(int)b.X,(int)b.Y,(int)b.Width,(int)b.Height,p.IsEnabled,false,value,p.HasKeyboardFocus,Limit(p.AutomationId,100)));
+                        var patterns = new List<string>();
+                        bool isReadOnly = false;
+                        bool? expanded = null;
+                        bool? selected = null;
+                        string? toggleState = null;
+                        double? rangeValue = null, rangeMin = null, rangeMax = null;
+
+                        if (item.TryGetCurrentPattern(InvokePattern.Pattern, out _)) patterns.Add("Invoke");
+                        if (item.TryGetCurrentPattern(ValuePattern.Pattern, out var v))
+                        {
+                            patterns.Add("Value");
+                            var vp = (ValuePattern)v;
+                            isReadOnly = vp.Current.IsReadOnly;
+                            if (p.ControlType == ControlType.Edit || p.ControlType == ControlType.Slider || p.ControlType == ControlType.ComboBox)
+                                value = Limit(vp.Current.Value, 512);
+                        }
+                        if (item.TryGetCurrentPattern(TogglePattern.Pattern, out var toggle))
+                        {
+                            patterns.Add("Toggle");
+                            toggleState = ((TogglePattern)toggle).Current.ToggleState.ToString();
+                            if (p.ControlType == ControlType.CheckBox || p.ControlType == ControlType.RadioButton)
+                                value = toggleState;
+                        }
+                        if (item.TryGetCurrentPattern(RangeValuePattern.Pattern, out var range))
+                        {
+                            patterns.Add("RangeValue");
+                            var rp = (RangeValuePattern)range;
+                            rangeValue = rp.Current.Value;
+                            rangeMin = rp.Current.Minimum;
+                            rangeMax = rp.Current.Maximum;
+                            isReadOnly |= rp.Current.IsReadOnly;
+                            if (p.ControlType == ControlType.Slider)
+                                value = rp.Current.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        }
+                        if (item.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out var ec))
+                        {
+                            patterns.Add("ExpandCollapse");
+                            expanded = ((ExpandCollapsePattern)ec).Current.ExpandCollapseState == ExpandCollapseState.Expanded;
+                        }
+                        if (item.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var si))
+                        {
+                            patterns.Add("SelectionItem");
+                            selected = ((SelectionItemPattern)si).Current.IsSelected;
+                        }
+                        if (item.TryGetCurrentPattern(SelectionPattern.Pattern, out _))
+                            patterns.Add("Selection");
+                        if (item.TryGetCurrentPattern(TextPattern.Pattern, out var tp))
+                        {
+                            patterns.Add("Text");
+                            if (value == null && p.ControlType == ControlType.Document)
+                                value = Limit(((TextPattern)tp).DocumentRange.GetText(512).TrimEnd('\r', '\n'), 512);
+                        }
+
+                        targets.Add(new(id,Limit(p.Name,160),p.ControlType?.ProgrammaticName.Replace("ControlType.","") ?? "Unknown",(int)b.X,(int)b.Y,(int)b.Width,(int)b.Height,p.IsEnabled,false,value,p.HasKeyboardFocus,Limit(p.AutomationId,100),
+                            patterns.Count > 0 ? patterns.ToArray() : null, isReadOnly, expanded, selected, toggleState, rangeValue, rangeMin, rangeMax));
                         elements.Add(id,item);
                     }
                 }
@@ -169,6 +217,8 @@ internal static class Desktop
     {
         var window = request.Window;
         var (current, elements) = Read(window, default);
+        if (request.Semantic is { } semantic)
+            return SemanticAdapter.Handle(request, semantic, current, elements);
         if (request.Command is { } command)
             return AppAdapter.Handle(request,command,current,elements);
         if (request.Action is not { } action) return new(current);
@@ -238,9 +288,11 @@ internal static class Desktop
             form.Activate();
             return IsCurrent(window);
         }
+        if (IsIconic((nint)window.Handle)) ShowWindow((nint)window.Handle, 9);
         return IsCurrent(window) || SetForegroundWindow((nint)window.Handle);
     }
 
+    [DllImport("user32.dll")] private static extern bool ShowWindow(nint window, int command);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint window);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern nint GetProp(nint window, string key);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern bool SetProp(nint window, string key, nint value);

@@ -16,6 +16,10 @@ The microphone starts off. Holding the talk control or explicitly enabling conti
 
 Direct voice planning uses built-in rules. Transcripts, objectives and results may be displayed and spoken aloud through Windows. Use Quiet for private content. Clear voice clears panel text, instruction and activity, leaving application edits and other observations intact. Stop does not erase history. A manually resubmitted instruction follows the selected typed planner, including optional loopback processing. The pack installer contacts GitHub and Hugging Face for dependencies only.
 
+## Dynamic planning
+
+When an authorized dynamic session uses optional local Ollama planning, `DynamicPlanner.BuildRequest` sends only the objective, profile summary, compact non-password UIA element metadata (excluding coordinates and screenshots), up to five previous verified outcomes, and up to twelve OCR strings if enabled. The built-in deterministic fast-path performs no network or model calls.
+
 ## Adaptive preview
 
 Typed adapt requests share the current short disposable note, objective, capability summary, budgets, up to twelve OCR strings and three recent verification entries with the configured local Ollama process. Use disposable data. The task reader retains process state until task cleanup. Experimental speech uses child stdin and stdout with no listening port. Model contexts may remain resident between turns until mute or session teardown. No new microphone consent is implied.

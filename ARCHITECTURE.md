@@ -18,7 +18,13 @@ flowchart LR
   S[Stop and human input checks] --> E
 ```
 
-- `core/Protocol.cs`: typed observation, proposal, result, planner contract and fail-closed permission checks (no OS references).
+- `core/Protocol.cs`: typed observation, pattern-enriched `Target`, proposal, result, planner contract and fail-closed permission checks (no OS references).
+- `core/Profiles.cs`: generic `AppProfile`, `AuthorizedSession`, and `ProfileRegistry` with identity verification and restricted-label guards.
+- `core/SemanticActions.cs`: universal `SemanticOp`s, `SemanticCapabilities`, and `PermissionBroker.CheckSemantic`.
+- `core/DynamicPlanner.cs`: deterministic fast-path + optional `OllamaDynamicPlanner`, compact `DynamicPlanRequest`, and `DynamicVerification` (10 semantic outcome types).
+- `apps/desktop-windows/SemanticAdapter.cs`: isolated UIA worker execution for `Focus`, `Invoke`, `Expand`, `Collapse`, `SelectItem`, `SetValue`, `SetSlider`, `Toggle`, and `NavigateMenu`.
+- `apps/desktop-windows/DynamicTaskEngine.cs`: 10-step bounded execution loop with separate planning, inference, approval, dispatch, and verification timings.
+- `apps/test-fixture/`: disposable multi-layout WinForms fixture (`--layout A|B|C`) for general-purpose UIA testing.
 - `core/OllamaPlanner.cs`: loopback text planning, model capability checks, and read-only visual descriptions with validated preview regions.
 - `apps/desktop-windows/Desktop.cs`: window identity, privilege and display-affinity checks, UIA traversal, semantic dispatch and hit testing.
 - `apps/desktop-windows/WindowCapture.cs`: capture provider interface and selected-window Windows Graphics Capture. The worker uses one native session while the target is foreground, a two-slot frame pool, pool recreation on resize, and D3D11 readback.

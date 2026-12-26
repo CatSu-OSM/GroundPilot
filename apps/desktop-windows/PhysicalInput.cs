@@ -136,7 +136,9 @@ internal static class PhysicalInput
             move.Data.Mouse.X = (int)(((point.X - screen.Left) + 0.5) * 65536 / screen.Width);
             move.Data.Mouse.Y = (int)(((point.Y - screen.Top) + 0.5) * 65536 / screen.Height);
             Send(move);
-            if (Cursor.Position != point) throw new InvalidOperationException("Pointer position rejected.");
+            var actual = Cursor.Position;
+            if (Math.Abs(actual.X - point.X) > 1 || Math.Abs(actual.Y - point.Y) > 1)
+                throw new InvalidOperationException("Pointer position rejected.");
         }
         if (action.Type == "drag")
         {

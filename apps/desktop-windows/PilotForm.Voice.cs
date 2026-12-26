@@ -79,9 +79,11 @@ internal sealed partial class PilotForm
                 return;
             }
             if(command.Intent==VoiceIntent.Goal && (SelectedMode!=Mode.Supervised ||
-                grant?.App!=(goal.StartsWith("Write ",StringComparison.Ordinal) ? AppKind.Notepad :
-                    goal.StartsWith("Find ",StringComparison.Ordinal) ? AppKind.Explorer : AppKind.Calculator)))
+                (dynamicSession==null && grant?.App!=(goal.StartsWith("Write ",StringComparison.Ordinal) ? AppKind.Notepad :
+                    goal.StartsWith("Find ",StringComparison.Ordinal) ? AppKind.Explorer : AppKind.Calculator))))
                 throw new UnauthorizedAccessException("Choose the matching application and grant access in Main.");
+            if(command.Intent==VoiceIntent.DynamicGoal && (SelectedMode!=Mode.Supervised || dynamicSession==null))
+                throw new UnauthorizedAccessException("Authorize a window profile in Supervised mode for dynamic voice tasks.");
             if(command.Intent==VoiceIntent.Guide && SelectedMode is not (Mode.Guide or Mode.Copilot))
                 throw new UnauthorizedAccessException("Switch to Guide for visual directions.");
             if(Desktop.Foreground==Handle.ToInt64() || Desktop.Foreground==panel.Handle.ToInt64()) Desktop.RestoreFocus(window);

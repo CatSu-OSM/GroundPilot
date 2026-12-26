@@ -1,6 +1,16 @@
-# GroundPilot 0.6 — adaptive editing preview
+# GroundPilot 0.7 — general-purpose supervised interaction
 
-GroundPilot is a local-first Windows desktop assistant built around the [project blueprint](GroundPilot%20Project%20Blueprint.md). Voice and text share the same supervised workflows.
+GroundPilot is a local-first Windows desktop assistant built around the [project blueprint](GroundPilot%20Project%20Blueprint.md). Voice and text share the same supervised workflows and permission broker.
+
+## Try general-purpose dynamic interaction
+
+1. Launch the disposable multi-layout fixture (`apps\test-fixture\bin\Release\net8.0-windows\GroundPilot.TestFixture.exe --layout A`, or `--layout B` / `--layout C`).
+2. In GroundPilot, select the fixture window and click **Authorize selected…** to inspect its verified executable identity and grant a bounded `Supervised` session (read-only by default; check **Allow bounded control interaction** to permit safe UIA controls).
+3. Try multi-step or single-step natural objectives such as:
+   - Layout A: `set Profile Name to "Alice" then check Auto Sync then set slider Volume Level to 65 then click Apply Settings`
+   - Layout B: `select Beta then set Item Note to "Ready" then check Pin Item then click Confirm Selection`
+   - Layout C: `expand Options` or `set slider Brightness to 80 then check Night Mode then click Update Preview`
+4. Restricted controls such as `Delete All Data` are automatically blocked by `PermissionBroker.CheckSemantic`.
 
 ## Try adaptive edits
 
@@ -88,7 +98,7 @@ Start Ollama with `$env:OLLAMA_NO_CLOUD="1"` and bind it to `127.0.0.1:11434`. S
 .\scripts\publish.ps1
 ```
 
-Run `dist\GroundPilot-0.6.0-preview.1\GroundPilot.exe`. This is a framework-dependent Windows x64 portable folder; install the .NET 8 Desktop Runtime on the destination computer. Copy the whole folder rather than the EXE alone.
+Run `dist\GroundPilot-0.7.0-preview.1\GroundPilot.exe`. This is a framework-dependent Windows x64 portable folder; install the .NET 8 Desktop Runtime on the destination computer. Copy the whole folder rather than the EXE alone.
 
 ## What the foundation preview implements
 

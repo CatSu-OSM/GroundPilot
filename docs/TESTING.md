@@ -71,6 +71,17 @@ The last two commands grant permissions and press approvals programmatically. Th
 
 Separately, only with consent, `& $trial --mic-once` opens the visible default-input level meter for ten seconds. Stop early via the button. It does not transcribe. For human acceptance, explicitly opt in again in the product, check the device, speak in both modes and compare transcripts. Mute, speak again and verify no new levels, goals or transcripts. Check device loss, recovery, acoustic echo, partial rejection, hotkey, physical takeover, sustained load and all monitor combinations. Record device, environment and failures. See [measurements](acceptance-v0.5.md).
 
+## Generalized dynamic interaction (v0.7)
+
+Run the core suite (`dotnet run --project tests/GroundPilot.Tests.csproj -c Release`) to verify all 182 checks, including generic profiles, semantic UIA patterns, dynamic planning, verification, and voice dynamic goal parsing.
+
+For interactive multi-layout testing on an unlocked desktop:
+
+1. Build and launch `apps/test-fixture/GroundPilot.TestFixture.csproj` with `--layout A`, `--layout B`, and `--layout C`.
+2. Select the fixture window in GroundPilot, click **Authorize selected…**, review the executable path, and enable bounded control interaction.
+3. Run deterministic or Ollama-planned objectives across text fields, checkboxes, sliders, lists, tabs, menus, and buttons.
+4. Verify that clicking `Delete All Data` is rejected by `PermissionBroker.CheckSemantic`, that physical mouse/keyboard input during execution interrupts the task, and that spoken dynamic commands require visible panel approval. See [v0.7 acceptance report](acceptance-v0.7.md).
+
 ## Adaptive preview
 
 After the voice setup above, run `& $trial --compare` for paired first and repeated CLI and native decodes. The same synthetic clip is used in both modes. Check the fallback flag. Set `$env:GP_TEST_EDITS='1'` and run `& $trial --apps Notepad` for six paired observations and a real disposable multi-edit with programmatic approval. With offline qwen3-vl:4b-instruct running, add `$env:GP_TEST_MODEL='1'` to test a follow-up generated edit. Close the disposable tabs afterward.
