@@ -3,6 +3,8 @@ $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Drawing
 $uri='http://127.0.0.1:11434/api'
 if (!(Invoke-RestMethod "$uri/status").cloud.disabled) { throw 'Require offline Ollama' }
+$installed=(Invoke-RestMethod "$uri/tags").models | Where-Object { $_.name -ceq $Model -and !$_.remote_model }
+if (!$installed -or $Model -match 'cloud') { throw 'Require an installed local model' }
 $canvas=New-Object Drawing.Bitmap 768,384
 $g=[Drawing.Graphics]::FromImage($canvas)
 $font=New-Object Drawing.Font 'Segoe UI',24

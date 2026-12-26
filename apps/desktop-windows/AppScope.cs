@@ -97,6 +97,7 @@ internal static class AppScope
         var start = app == AppKind.Calculator ? new ProcessStartInfo("calculator:"){UseShellExecute=true} : new ProcessStartInfo(exe){UseShellExecute=false};
         if (app != AppKind.Calculator) start.ArgumentList.Add(app == AppKind.Notepad ? file : root);
         using var launched = Process.Start(start);
+        bool triedFocus=false, identified=false;
         for (int i=0;i<120;i++)
         {
             await Task.Delay(200,ct);
@@ -110,10 +111,12 @@ internal static class AppScope
                     using var process = Process.GetProcessById(w.Process);
                     using var owner = Owner(app,w,process);
                     string path = Identity(app,owner);
+                    identified=true;
                     if (!Desktop.IsCurrent(w))
                     {
 
-                        if (i==2) Desktop.RestoreFocus(w);
+                        if (!triedFocus && i>=2 && Application.OpenForms.Cast<Form>().Any(f=>f.Handle.ToInt64()==Desktop.Foreground))
+                        { triedFocus=true; Desktop.RestoreFocus(w); }
                         continue;
                     }
                     Desktop.RequireOrdinaryWindow(w);
@@ -122,6 +125,7 @@ internal static class AppScope
                 catch (Exception ex) when (ex is UnauthorizedAccessException or System.ComponentModel.Win32Exception or ArgumentException) {  }
             }
         }
+        if(!identified)throw new InvalidOperationException("No new window matched the verified application identity.");
         throw new InvalidOperationException("No matching foreground window. Activate the newly opened application during setup.");
     }
 }

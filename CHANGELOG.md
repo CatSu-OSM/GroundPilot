@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0-preview.1 — adaptive editing
+
+- Added exact multi-edit composition and opt-in local model substitutions on disposable notes.
+- Reused isolated task readers, retained independent dispatch checks and added paired speech and vision benchmarks.
+- Added conditional capability reports, live perception status, clearer approvals and local voice testing.
+
 ## 0.5.0-preview.1 — local voice collaboration
 
 - Added opt-in Windows capture, level display, partial and final local recognition, cancellable Windows speech and silent mode.

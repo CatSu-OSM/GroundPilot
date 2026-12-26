@@ -21,3 +21,7 @@ Report vulnerabilities privately to the repository owner rather than posting exp
 Audio can be spoofed. Nearby people and recordings can interrupt work or propose a goal. A microphone session conveys no identity, app grant or approval. Partial transcripts cannot authorize actions. Low confidence where supplied and unsupported phrases go to review. The bundled CLI supplies no calibrated score. Confirm every proposed change visually. Stop or revoke the desktop session separately from muting input. Already dispatched input may still take effect.
 
 Use only trusted Windows speech providers, model files, installation directories and executable paths. The pack installer verifies SHA-256 pins at installation. No runtime integrity check or sandbox protects against local replacement. Do not run elevated. Playback suppression is a timing guard and cannot guarantee rejection of delayed echoes.
+
+## Adaptive edits
+
+Treat the model's chosen replacement as untrusted even if it compiles. Review all resulting text. Only a typed adapt request with the local provider and an editable disposable Notepad grant can enter this path. Ambiguous or missing source text fails. Execution validates the original note again. Unknown JSON properties fail parsing. Capability summaries convey no authority. The experimental native worker checks the pinned Windows x64 whisper DLL digest. Keep the whole installation directory trusted.

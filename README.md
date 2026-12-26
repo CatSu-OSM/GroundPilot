@@ -1,6 +1,17 @@
-# GroundPilot 0.5 — voice collaboration preview
+# GroundPilot 0.6 — adaptive editing preview
 
 GroundPilot is a local-first Windows desktop assistant built around the [project blueprint](GroundPilot%20Project%20Blueprint.md). Voice and text share the same supervised workflows.
+
+## Try adaptive edits
+
+Open **New Notepad**, grant editing on the disposable note and try these instructions one at a time. Keep the editor focused before dispatch. Check each proposed change and its expected result.
+
+- `Write "teh blue kite" then replace "teh" with "the" then replace "blue" with "green"`
+- `replace "kite" with "balloon"`
+- With local Ollama selected, type `adapt change green to yellow` to propose substitutions using current text. Return to the disposable tab for observation. Check the exact text in the proposal before approving. Requests stop on missing or ambiguous spans. Use short single-line notes of at most 100 characters.
+- In a fresh selected window use `capabilities` to summarize controls and conditional permissions. This cannot grant access.
+
+The new task reader reuses an isolated process for reads. Execution still uses separate workers. Speech defaults to the CLI because the experimental worker was slower here. Set `$env:GROUNDPILOT_RESIDENT='1'` before starting GroundPilot to try it with the included English models. Use **Voice… → Test selected voice** to check playback without enabling input. See [measured results and pending acceptance](docs/acceptance-v0.6.md).
 
 ## Try voice
 
@@ -77,7 +88,7 @@ Start Ollama with `$env:OLLAMA_NO_CLOUD="1"` and bind it to `127.0.0.1:11434`. S
 .\scripts\publish.ps1
 ```
 
-Run `dist\GroundPilot-0.5.0-preview.1\GroundPilot.exe`. This is a framework-dependent Windows x64 portable folder; install the .NET 8 Desktop Runtime on the destination computer. Copy the whole folder rather than the EXE alone.
+Run `dist\GroundPilot-0.6.0-preview.1\GroundPilot.exe`. This is a framework-dependent Windows x64 portable folder; install the .NET 8 Desktop Runtime on the destination computer. Copy the whole folder rather than the EXE alone.
 
 ## What the foundation preview implements
 

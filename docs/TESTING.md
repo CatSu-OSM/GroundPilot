@@ -16,7 +16,7 @@ Manual Windows test:
 11. Resize, minimize, restore and close the target. Verify the preview resizes and handling follows the capture status. Overlap the demo with a nonactivating window with distinct content and inspect the preview for scope isolation.
     Open the target's system menu with Alt+Space, then close it and use **Open demo dialog**. Check the two distinct status messages and verify that capture pauses for the dialog.
 12. Configure a loopback Ollama vision model and enable the separate vision option. With OCR off, ask for the demo code. Repeat and press Ctrl+Shift+F8 before the request finishes, then verify capture clears and no late report appears.
-13. Publish with `./scripts/publish.ps1` and launch `dist/GroundPilot-0.5.0-preview.1/GroundPilot.exe` to check the portable entry point.
+13. Publish with `./scripts/publish.ps1` and launch `dist/GroundPilot-0.6.0-preview.1/GroundPilot.exe` to check the portable entry point.
 
 ## Interactive fixture
 
@@ -24,7 +24,7 @@ Use an isolated, unlocked Windows desktop with no active work. This opt-in test 
 
 ```powershell
 ./scripts/publish.ps1
-$env:GP_TEST_PORTABLE = (Resolve-Path dist/GroundPilot-0.5.0-preview.1/GroundPilot.exe).Path
+$env:GP_TEST_PORTABLE = (Resolve-Path dist/GroundPilot-0.6.0-preview.1/GroundPilot.exe).Path
 dotnet run --project desktop-tests -c Release -- --demo
 ```
 
@@ -60,7 +60,7 @@ Use an idle Windows x64 test desktop. Always ask for direct consent before openi
 ```powershell
 ./scripts/publish.ps1 -WithVoice
 dotnet build desktop-tests/Live.csproj -c Release
-$env:GROUNDPILOT_VOICE = (Resolve-Path dist/GroundPilot-0.5.0-preview.1/voice).Path
+$env:GROUNDPILOT_VOICE = (Resolve-Path dist/GroundPilot-0.6.0-preview.1/voice).Path
 $trial = (Resolve-Path desktop-tests/bin/Release/net8.0-windows/GroundPilot.exe).Path
 & $trial --voice
 & $trial --spoken Notepad
@@ -70,3 +70,9 @@ $trial = (Resolve-Path desktop-tests/bin/Release/net8.0-windows/GroundPilot.exe)
 The last two commands grant permissions and press approvals programmatically. They affect a real disposable document and calculator. Activate only the new target when prompted. Watch partial and final text, the replacement plan, verification and spoken cancellation. A focus refusal should stop the run. For the desktop fixture set `$env:GP_TEST_STOP_ONLY='1'` before `--demo` to skip the long keyboard/pointer sequence and isolate takeover and emergency simulation. Unset it for full coverage.
 
 Separately, only with consent, `& $trial --mic-once` opens the visible default-input level meter for ten seconds. Stop early via the button. It does not transcribe. For human acceptance, explicitly opt in again in the product, check the device, speak in both modes and compare transcripts. Mute, speak again and verify no new levels, goals or transcripts. Check device loss, recovery, acoustic echo, partial rejection, hotkey, physical takeover, sustained load and all monitor combinations. Record device, environment and failures. See [measurements](acceptance-v0.5.md).
+
+## Adaptive preview
+
+After the voice setup above, run `& $trial --compare` for paired first and repeated CLI and native decodes. The same synthetic clip is used in both modes. Check the fallback flag. Set `$env:GP_TEST_EDITS='1'` and run `& $trial --apps Notepad` for six paired observations and a real disposable multi-edit with programmatic approval. With offline qwen3-vl:4b-instruct running, add `$env:GP_TEST_MODEL='1'` to test a follow-up generated edit. Close the disposable tabs afterward.
+
+Run `./scripts/vision-benchmark.ps1` with local offline Ollama and the installed model. Use a fresh server for a cold load. The script draws its own fixture. Repeated images can hit the cache. Record each result and load time separately. See the [v0.6 report](acceptance-v0.6.md).

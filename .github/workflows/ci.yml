@@ -15,5 +15,5 @@ jobs:
         run: ./scripts/publish.ps1 -WithVoice:($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch')
       - uses: actions/upload-artifact@v6
         with:
-          name: GroundPilot-0.5.0-preview.1-win-x64
-          path: dist/GroundPilot-0.5.0-preview.1
+          name: GroundPilot-0.6.0-preview.1-win-x64
+          path: dist/GroundPilot-0.6.0-preview.1
