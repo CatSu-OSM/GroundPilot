@@ -9,3 +9,9 @@ During dispatch and verification only, low-level mouse and keyboard callbacks ch
 Application grants, goals and results are session data. The test launcher creates ordinary files under the system temporary directory in a unique GroundPilot-… folder. The files, Result.txt export, application history, recently used entries and Notepad tabs can persist after Stop. No automatic deletion is attempted. Use disposable text only. The selected window can show unrelated tab names, the path bar or other documents when switching tabs. Capture consent covers the entire window. Stop before switching contexts.
 
 Optional goal translation sends the application category and objective to the same loopback Ollama server. A five-minute model keep-alive is requested. Cancelling stops the client waiting and discards late replies. It does not guarantee immediate server memory reclamation.
+
+## Local speech
+
+The microphone starts off. Holding the talk control or explicitly enabling continuous mode opens it. Conversation can pick up background audio even when the target loses focus. Mute before changing context. Stop or close the panel to end the session. While speaking, input frames are dropped. No raw audio file is created by GroundPilot. Audio travels in memory and through the local recognizer's stdin. Cancellation discards results and requests process termination. Memory is not securely erased and OS paging, crash dumps and device software are outside this guarantee.
+
+Direct voice planning uses built-in rules. Transcripts, objectives and results may be displayed and spoken aloud through Windows. Use Quiet for private content. Clear voice clears panel text, instruction and activity, leaving application edits and other observations intact. Stop does not erase history. A manually resubmitted instruction follows the selected typed planner, including optional loopback processing. The pack installer contacts GitHub and Hugging Face for dependencies only.

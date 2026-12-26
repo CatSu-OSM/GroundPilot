@@ -16,7 +16,7 @@ Manual Windows test:
 11. Resize, minimize, restore and close the target. Verify the preview resizes and handling follows the capture status. Overlap the demo with a nonactivating window with distinct content and inspect the preview for scope isolation.
     Open the target's system menu with Alt+Space, then close it and use **Open demo dialog**. Check the two distinct status messages and verify that capture pauses for the dialog.
 12. Configure a loopback Ollama vision model and enable the separate vision option. With OCR off, ask for the demo code. Repeat and press Ctrl+Shift+F8 before the request finishes, then verify capture clears and no late report appears.
-13. Publish with `./scripts/publish.ps1` and launch `dist/GroundPilot-0.4.0-preview.1/GroundPilot.exe` to check the portable entry point.
+13. Publish with `./scripts/publish.ps1` and launch `dist/GroundPilot-0.5.0-preview.1/GroundPilot.exe` to check the portable entry point.
 
 ## Interactive fixture
 
@@ -24,7 +24,7 @@ Use an isolated, unlocked Windows desktop with no active work. This opt-in test 
 
 ```powershell
 ./scripts/publish.ps1
-$env:GP_TEST_PORTABLE = (Resolve-Path dist/GroundPilot-0.4.0-preview.1/GroundPilot.exe).Path
+$env:GP_TEST_PORTABLE = (Resolve-Path dist/GroundPilot-0.5.0-preview.1/GroundPilot.exe).Path
 dotnet run --project desktop-tests -c Release -- --demo
 ```
 
@@ -52,3 +52,21 @@ For optional translation cancellation, run the documented cloud-disabled local O
 In the portable UI try the README goals. Deny editing, deny export, set a one-action budget, decline approval, correct a pending goal, replan, revoke and attempt an unrelated target. Confirm each refusal. Test the ten-minute expiry, a tab switch, foreground dialog and occupied shortcut. Ensure exported text matches the editor and a second export never replaces an existing Result.txt. Verify no navigation outside the fixture folder. Repeat without task-wide approval. Close only the test windows or tabs and review disposable files before cleanup.
 
 Set GP_TEST_PANEL=1 for a separate Explorer trial with the same --apps Explorer command. This fixture drives the real permission form and panel programmatically, pauses a pending approval, replans and stops after verification. Clear the variable afterwards. A desktop session must have an available emergency hotkey. The app may require a manual foreground switch at launch. Older evidence is in [v0.3 acceptance](acceptance-v0.3.md).
+
+## Voice preview
+
+Use an idle Windows x64 test desktop. Always ask for direct consent before opening a real input. The synthetic tests use Microsoft SAPI and speakers. They require an installed English voice. Run in a fresh PowerShell from the checkout.
+
+```powershell
+./scripts/publish.ps1 -WithVoice
+dotnet build desktop-tests/Live.csproj -c Release
+$env:GROUNDPILOT_VOICE = (Resolve-Path dist/GroundPilot-0.5.0-preview.1/voice).Path
+$trial = (Resolve-Path desktop-tests/bin/Release/net8.0-windows/GroundPilot.exe).Path
+& $trial --voice
+& $trial --spoken Notepad
+& $trial --spoken Calculator
+```
+
+The last two commands grant permissions and press approvals programmatically. They affect a real disposable document and calculator. Activate only the new target when prompted. Watch partial and final text, the replacement plan, verification and spoken cancellation. A focus refusal should stop the run. For the desktop fixture set `$env:GP_TEST_STOP_ONLY='1'` before `--demo` to skip the long keyboard/pointer sequence and isolate takeover and emergency simulation. Unset it for full coverage.
+
+Separately, only with consent, `& $trial --mic-once` opens the visible default-input level meter for ten seconds. Stop early via the button. It does not transcribe. For human acceptance, explicitly opt in again in the product, check the device, speak in both modes and compare transcripts. Mute, speak again and verify no new levels, goals or transcripts. Check device loss, recovery, acoustic echo, partial rejection, hotkey, physical takeover, sustained load and all monitor combinations. Record device, environment and failures. See [measurements](acceptance-v0.5.md).

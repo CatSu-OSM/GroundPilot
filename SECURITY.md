@@ -15,3 +15,9 @@ Application launch is an explicit setup action. It may create a new temporary fo
 Task approval covers only a deterministic recipe. The broker regenerates it, enforces the grant and checks fresh state in a separate worker. Model translation cannot define a grant, path or new action. Export always needs a separate approval and uses exclusive creation in the generated directory. The editor must show the generated filename and expected text. A filename is not a cryptographic file identity. Never substitute files, links or tabs while a test runs. Directory and focus checks can race other local processes. Explorer view changes may persist in the disposable folder. Child processes are for reliability and share the current user's privileges. Do not treat worker pipes or input tags as protection against malicious same-user software.
 
 Report vulnerabilities privately to the repository owner rather than posting exploitable details publicly. Include affected version and minimal safe reproduction. Do not include credentials or screenshots of sensitive data.
+
+## Voice boundary
+
+Audio can be spoofed. Nearby people and recordings can interrupt work or propose a goal. A microphone session conveys no identity, app grant or approval. Partial transcripts cannot authorize actions. Low confidence where supplied and unsupported phrases go to review. The bundled CLI supplies no calibrated score. Confirm every proposed change visually. Stop or revoke the desktop session separately from muting input. Already dispatched input may still take effect.
+
+Use only trusted Windows speech providers, model files, installation directories and executable paths. The pack installer verifies SHA-256 pins at installation. No runtime integrity check or sandbox protects against local replacement. Do not run elevated. Playback suppression is a timing guard and cannot guarantee rejection of delayed echoes.

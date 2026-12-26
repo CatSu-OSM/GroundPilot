@@ -5,6 +5,12 @@ dotnet publish (Join-Path $root 'apps/desktop-windows/GroundPilot.csproj') -c Re
 if ($LASTEXITCODE -ne 0) { throw 'Publish failed.' }
 $destination = Join-Path $root 'dist/GroundPilot-0.5.0-preview.1'
 Copy-Item -LiteralPath (Join-Path $root 'THIRD_PARTY_NOTICES.md'),(Join-Path $root 'README.md'),(Join-Path $root 'LICENSE') -Destination $destination
+$docs = Join-Path $destination 'docs'
+New-Item -ItemType Directory -Force -Path $docs | Out-Null
+foreach ($file in 'SECURITY.md','PRIVACY.md','ARCHITECTURE.md','CHANGELOG.md','ROADMAP.md') {
+    Copy-Item -LiteralPath (Join-Path $root $file) -Destination $destination
+}
+Copy-Item -LiteralPath (Join-Path $root 'docs/acceptance-v0.5.md'),(Join-Path $root 'docs/TESTING.md') -Destination $docs
 if ($WithVoice) {
     & (Join-Path $root 'scripts/install-voice.ps1') -Destination $destination
 }

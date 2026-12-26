@@ -1,6 +1,6 @@
 # Roadmap
 
-The blueprint remains the source of truth for the full MVP. The current development build is 0.4.0-preview.1.
+The blueprint remains the source of truth for the full MVP. The current development build is 0.5.0-preview.1.
 
 | Milestone | Status |
 |---|---|
@@ -16,6 +16,8 @@ The blueprint remains the source of truth for the full MVP. The current developm
 | Isolated UIA worker, focus return, keyboard, pointer and panel | Supervised workspace preview |
 | Notepad, Explorer and Calculator | Scoped supervised preview |
 | Multi-display, hardware interruption, localization and longer task trials | Open release gates |
-| Real-time voice with supervised task execution | Next after reliability gates |
+| Real-time voice with supervised task execution | [Voice preview](docs/acceptance-v0.5.md) with synthetic replay and level-only microphone testing |
+
+Next validate human speech, feedback and hardware interruption, measure sustained load and shorten inference startup. Broader application understanding and planning depend on retaining explicit grants, bounded tasks and independent verification.
 
 [v0.4 acceptance](docs/acceptance-v0.4.md) tracks observed results and release gates for mixed DPI, protected windows, focus and interruption, and sustained capture performance. [v0.2 acceptance and benchmarks](docs/acceptance-v0.2.md)

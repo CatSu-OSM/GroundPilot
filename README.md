@@ -1,6 +1,20 @@
-# GroundPilot 0.4 — supervised application tasks preview
+# GroundPilot 0.5 — voice collaboration preview
 
-GroundPilot is a Windows-first, local-first desktop assistant. This implementation follows the [project blueprint](GroundPilot%20Project%20Blueprint.md), starting with the supervised perception–action–verification loop, not voice or autonomous operation.
+GroundPilot is a local-first Windows desktop assistant built around the [project blueprint](GroundPilot%20Project%20Blueprint.md). Voice and text share the same supervised workflows.
+
+## Try voice
+
+Use the voice-enabled portable folder or build it with `.\scripts\publish.ps1 -WithVoice`. First setup downloads and checks the local CPU engine and two English models. Keep the entire folder together. Allow about 1 GB free for setup and extraction. Normal launches do not download models. The lightweight CI artifact needs `.\scripts\install-voice.ps1 -Destination <extracted-folder>` from this checkout. A manual Actions run bundles the pack.
+
+1. Open **Calculator** in GroundPilot. Activate the new calculator and review **Grant and capture**. This grants no microphone access.
+2. On the floating panel hold **Hold to talk** with the mouse or focused Space. Wait for **Mic ON**, say “Calculate twelve plus seven” and release. Windows must allow desktop microphone access. A pause can end the turn before release.
+3. Check **Final**, the objective and proposed actions. Edit the quick instruction and use **Run**, or speak a replacement. Only click **Approve** if the new plan is right. A spoken yes cannot approve it.
+4. Try “What can you see?”, “Read the screen” with OCR enabled, “Write hello in Notepad” with editing granted in **New Notepad**, or “Find Sample.txt” in **Test folder**. For visual guidance use Guide and “Show me where the Toggle status is” in the test window.
+5. **Voice…** mutes input and lets you choose Windows default or another device, recognition language, Microsoft desktop voice, rate, volume and silent mode. For continuous listening explicitly check the box and apply. Settings last for this session. For a disconnected device reconnect and select it again.
+
+**Quiet** suppresses replies. **Mute mic** cancels input, transcription and speech. **Clear voice** also clears the instruction and activity. Say “Pause”, “Cancel that”, “Start over” or “Resume” between replies. Resume replans with fresh checks. During replies recognition is gated. Use Hold to talk to cut off playback and switch to one turn, then wait for listening. Use the panel Stop or registered hotkey in an emergency. Speech recognition can miss a stop.
+
+English commands only. For another recognition language supply a trusted compatible multilingual whisper.cpp model via an absolute `GROUNDPILOT_MODEL` path. Set `GROUNDPILOT_VOICE` to the absolute voice directory for a development build. The [voice report](docs/acceptance-v0.5.md) distinguishes synthetic tests from microphone acceptance.
 
 ## Try it
 
@@ -63,7 +77,7 @@ Start Ollama with `$env:OLLAMA_NO_CLOUD="1"` and bind it to `127.0.0.1:11434`. S
 .\scripts\publish.ps1
 ```
 
-Run `dist\GroundPilot-0.4.0-preview.1\GroundPilot.exe`. This is a framework-dependent Windows x64 portable folder; install the .NET 8 Desktop Runtime on the destination computer. Copy the whole folder rather than the EXE alone.
+Run `dist\GroundPilot-0.5.0-preview.1\GroundPilot.exe`. This is a framework-dependent Windows x64 portable folder; install the .NET 8 Desktop Runtime on the destination computer. Copy the whole folder rather than the EXE alone.
 
 ## What the foundation preview implements
 

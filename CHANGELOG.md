@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0-preview.1 — local voice collaboration
+
+- Added opt-in Windows capture, level display, partial and final local recognition, cancellable Windows speech and silent mode.
+- Added speech corrections, pause and supervised replanning to the existing panel. All changes still need visible approval.
+- Added synthetic replay, live-device diagnostics, speech benchmarks and a separately versioned optional offline pack. See [limitations and measurements](docs/acceptance-v0.5.md).
+
 ## 0.4.0-preview.1 — supervised application tasks
 
 - Added session profiles for Windows Notepad, File Explorer and Calculator with explicit limits, revocation and create-only export.
