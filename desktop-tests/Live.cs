@@ -29,6 +29,12 @@ internal static class Live
             AutomationWorker.Serve();
             return;
         }
+        if(args is ["--voice"] or ["--mic-once"])
+        {
+            if(args[0]=="--mic-once") VoiceTrial.Mic();
+            else VoiceTrial.Benchmark().GetAwaiter().GetResult();
+            return;
+        }
         if (args is ["--inference"])
         {
             Inference().GetAwaiter().GetResult();

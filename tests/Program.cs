@@ -140,4 +140,82 @@ Equal(false,grant.Allows(Operation.SelectFile));
 Equal("42",GoalPlanner.Build("Compute 6 times 7",grant,now).Outcome);
 Equal("-5",GoalPlanner.Build("Calculate 5 minus 10",grant,now).Outcome);
 Equal("Test",GoalPlanner.Build("Write \"Test\"",noteGrant,now).Outcome);
+Spoken Say(string text)=>VoiceCommands.Parse(new(text,true));
+Equal(VoiceIntent.Review,VoiceCommands.Parse(new("Calculate twelve plus seven",false)).Intent);
+Equal(VoiceIntent.Review,VoiceCommands.Parse(new("stop",false)).Intent);
+Equal(VoiceIntent.Review,VoiceCommands.Parse(new("write hello in notepad",true,0.2)).Intent);
+Equal(VoiceIntent.Review,Say("yes").Intent);
+Equal(VoiceIntent.Review,Say("approve").Intent);
+Equal(VoiceIntent.Review,Say("open powershell").Intent);
+Equal(VoiceIntent.Review,Say("delete all files").Intent);
+Equal(VoiceIntent.Guide,Say("Show me where the setting is.").Intent);
+Equal(VoiceIntent.Read,Say("Read the screen.").Intent);
+Equal(VoiceIntent.Inspect,Say("What can you see?").Intent);
+Equal(VoiceIntent.Pause,Say("Cancel that.").Intent);
+Equal(VoiceIntent.Stop,Say("Stop!").Intent);
+Equal(VoiceIntent.Reset,Say("Start over").Intent);
+Equal(VoiceIntent.Resume,Say("resume").Intent);
+Equal(VoiceIntent.Mute,Say("stop listening").Intent);
+Equal("19",GoalPlanner.Build(Say("Calculate twelve plus seven.").Text,grant,now).Outcome);
+Equal("hello",GoalPlanner.Build(Say("Write hello in Notepad.").Text,noteGrant,now).Outcome);
+Equal("Sample.txt",GoalPlanner.Build(Say("Find Sample.txt.").Text,files,now).Outcome);
+var vad=new SpeechSegments();
+var silence=new short[320];
+var voiced=Enumerable.Repeat((short)3000,320).ToArray();
+for(int i=0;i<100;i++)vad.Add(silence);
+Equal(false,vad.Active);
+for(int i=0;i<20;i++)vad.Add(voiced);
+Equal(true,vad.Active);
+Equal(true,vad.Snapshot()!=null);
+for(int i=0;i<28;i++)vad.Add(silence);
+Equal(true,vad.Add(silence)!=null);
+Equal(false,vad.Active);
+var microphone=new TestInput();
+var delayed=new DelayedSpeech();
+var delivered=new List<Transcript>();
+using var voice=new VoiceSession(microphone,delayed,a=>a(),delivered.Add,_=>{},()=>{});
+Equal(false,voice.Listening);
+voice.Start(new(-1,"test"),"en",true);
+voice.Playback(true);
+microphone.Phrase();
+Equal(0,delayed.Calls);
+voice.Mute();
+microphone.Phrase();
+Equal(0,delayed.Calls);
+using var liveVoice=new VoiceSession(microphone,delayed,a=>a(),delivered.Add,_=>{},()=>{});
+liveVoice.Start(new(-1,"test"),"en",true);
+microphone.Phrase();
+await delayed.Begin.Task.WaitAsync(TimeSpan.FromSeconds(3));
+liveVoice.Mute();
+delayed.End.SetResult(new("Calculate 2+2",true));
+await Task.Delay(60);
+Equal(false,liveVoice.Listening);
+Equal(0,delivered.Count);
 Console.WriteLine($"Passed {checks + 1} checks.");
+
+sealed class TestInput:IAudioCaptureProvider
+{
+    private Action<short[]>? sink;
+    public IReadOnlyList<AudioDevice> Devices()=>[];
+    public Task CaptureAsync(AudioDevice device,Action<short[]> frame,CancellationToken token)
+    {
+        sink=frame;
+        return Task.Delay(Timeout.Infinite,token);
+    }
+    public void Phrase()
+    {
+        for(int i=0;i<50;i++)sink!(Enumerable.Repeat((short)(i<20?3000:0),320).ToArray());
+    }
+}
+sealed class DelayedSpeech:ISpeechRecognitionProvider
+{
+    public TaskCompletionSource Begin=new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskCompletionSource<Transcript> End=new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public int Calls;
+    public Task<Transcript> RecognizeAsync(short[] samples,string language,bool final,CancellationToken token)
+    {
+        Calls++;
+        Begin.TrySetResult();
+        return End.Task;
+    }
+}
