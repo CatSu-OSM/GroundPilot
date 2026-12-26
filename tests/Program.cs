@@ -445,8 +445,9 @@ Equal(true, routeMetrics.Summary().Contains("TextModel: 1/2 ok"));
 // 5. Safe visual grounding validation.
 var vFrame = new FrameInfo(Guid.NewGuid(), 31, dynNow.AddSeconds(-1), 500, 500, 96, dynObs.Bounds);
 var vVision = new VisionObservation("Blue button labeled Canvas Preview Button", new PixelRegion(40, 120, 300, 64), 0.9);
-var vProposal = VisualGrounding.FromVision(vVision, vFrame, 3, dynObs, proposedAt: dynNow)!;
-Equal(true, vProposal != null);
+var vProposalRaw = VisualGrounding.FromVision(vVision, vFrame, 3, dynObs, proposedAt: dynNow);
+Equal(true, vProposalRaw is not null);
+var vProposal = vProposalRaw!;
 Equal(true, VisualGrounding.Validate(vProposal, dynObs, vFrame, 3, true, dynNow).Allowed);
 Equal(false, VisualGrounding.Validate(vProposal, dynObs, vFrame, 3, false, dynNow).Allowed);
 Equal(false, VisualGrounding.Validate(vProposal, dynObs, vFrame, 4, true, dynNow).Allowed);
