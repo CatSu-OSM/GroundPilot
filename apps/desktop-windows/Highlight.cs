@@ -3,13 +3,14 @@ using GroundPilot.Core;
 namespace GroundPilot.Windows;
 internal sealed class Highlight : Form
 {
-    public Highlight(Target target)
+    public Highlight(Target target) : this(new Rectangle(target.X - 4, target.Y - 4, target.Width + 8, target.Height + 8), Color.DeepSkyBlue) { }
+    public Highlight(Rectangle screenBounds, Color color)
     {
         Text = "GroundPilot guidance outline";
         FormBorderStyle=FormBorderStyle.None; ShowInTaskbar=false;
         StartPosition=FormStartPosition.Manual;
-        BackColor=Color.DeepSkyBlue;
-        Bounds=new Rectangle(target.X-4,target.Y-4,target.Width+8,target.Height+8);
+        BackColor=color;
+        Bounds=screenBounds;
         var outline = new Region(ClientRectangle);
         outline.Exclude(Rectangle.Inflate(ClientRectangle, -4, -4));
         Region = outline;

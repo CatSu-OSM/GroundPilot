@@ -48,6 +48,12 @@ internal static class Live
             DynamicTrial.RunAll().GetAwaiter().GetResult();
             return;
         }
+        if (args is ["--soak"] or ["--soak", _])
+        {
+            int minutes = args.Length == 2 && int.TryParse(args[1], out var parsed) && parsed is >= 1 and <= 120 ? parsed : 15;
+            SoakTrial.RunAsync(minutes).GetAwaiter().GetResult();
+            return;
+        }
         if (args is ["--apps" or "--spoken", var profile])
         {
             using var form = args[0]=="--spoken" ? new PilotForm(new SyntheticInput()) : new PilotForm();

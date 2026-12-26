@@ -203,10 +203,6 @@ internal sealed partial class PilotForm
         if (dynamicSession is not { } active || active.ExpiresAt <= DateTimeOffset.UtcNow || indicator is not { } panel)
             throw new UnauthorizedAccessException("Authorize a window profile first.");
 
-        OllamaDynamicPlanner? modelPlanner = provider.SelectedIndex == 1 && !string.IsNullOrWhiteSpace(model.Text)
-            ? new OllamaDynamicPlanner(model.Text.Trim())
-            : null;
-
         bool Restore()
         {
             if (dynamicSession != active || SelectedMode != Mode.Supervised || !consent) return false;
@@ -215,14 +211,84 @@ internal sealed partial class PilotForm
                    Desktop.RestoreFocus(window);
         }
 
+        string trimmed = objective.TrimStart();
+        if (trimmed.StartsWith("visually click ", StringComparison.OrdinalIgnoreCase))
+        {
+            await RunVisualGrounding(window, active, trimmed["visually click ".Length..].Trim(), Restore, token);
+            return;
+        }
+
+        OllamaDynamicPlanner? modelPlanner = provider.SelectedIndex == 1 && !string.IsNullOrWhiteSpace(model.Text)
+            ? new OllamaDynamicPlanner(model.Text.Trim())
+            : null;
+
         var result = await new DynamicTaskEngine().RunAsync(
             window, active, objective, modelPlanner,
             () => screenText?.Regions.Take(12).Select(r => r.Text).ToArray(),
             panel.ConfirmAsync, Restore,
             (next, message) => { if (!token.IsCancellationRequested) { phase = next; Log(message); } },
-            token);
+            token,
+            requirementUpdate: text => indicator?.Requirements(text),
+            onVerified: record => { verifiedActions.Add(record); UpdateUnified(); },
+            metrics: routeMetrics);
 
         Log($"Dynamic ({result.Status}): {result.Summary} · total {result.TotalMs:F0} ms (inference {result.TotalInferenceMs:F0} ms, dispatch {result.TotalDispatchMs:F0} ms)");
+        Log($"Route metrics · {routeMetrics.Summary()}");
         if (!result.Completed) phase = OperatorState.Failed;
+    }
+
+    private async Task RunVisualGrounding(WindowChoice window, AuthorizedSession active, string description, Func<bool> restore, CancellationToken token)
+    {
+        if (indicator is not { } panel) throw new InvalidOperationException("Floating panel unavailable.");
+        if (provider.SelectedIndex != 1 || string.IsNullOrWhiteSpace(model.Text) || !visionEnabled.Checked)
+            throw new UnauthorizedAccessException("Select local Ollama and enable the local vision option for visual grounding.");
+        Highlight? outline = null;
+        void ShowOverlay(VisualTargetProposal? proposal)
+        {
+            outline?.Dispose();
+            outline = null;
+            if (proposal is null || observation is not { } latest) return;
+            try
+            {
+                var screen = VisualGrounding.ToScreen(proposal, latest);
+                outline = new Highlight(new Rectangle(screen.X - 4, screen.Y - 4, screen.Width + 8, screen.Height + 8), Color.Orange);
+                _ = outline.Handle;
+                outline.ShowWithoutTakingFocus();
+            }
+            catch (Exception ex) { Log("Overlay unavailable: " + ex.Message); }
+        }
+        try
+        {
+            var engine = new VisualGroundingEngine();
+            var result = await engine.RunAsync(
+                window, active, description,
+                async ct =>
+                {
+                    var info = frame;
+                    if (info is null || picture.Image is not Bitmap bitmap) return null;
+                    using var copy = new Bitmap(bitmap);
+                    byte[] png = await Task.Run(() => EncodeVisionImage(copy, ct), ct);
+                    return new FreshFrame(info, revision, png);
+                },
+                new OllamaPlanner(model.Text.Trim()),
+                (proposal, ct) =>
+                {
+                    string details = $"Visual target · {proposal.Confidence:P0} confidence\n{proposal.Description}\n" +
+                                     $"Region: {proposal.WindowRegion.X},{proposal.WindowRegion.Y} {proposal.WindowRegion.Width}×{proposal.WindowRegion.Height}\n" +
+                                     "Approve one left click at the marked target?";
+                    return panel.ConfirmAsync(details, ct);
+                },
+                restore, ShowOverlay,
+                (next, message) => { if (!token.IsCancellationRequested) { phase = next; Log(message); } },
+                token);
+            Log($"Visual grounding ({result.Status}): {result.Detail} · vision {result.VisionMs:F0} ms · approval {result.ApprovalMs:F0} ms · dispatch {result.DispatchMs:F0} ms · verify {result.VerificationMs:F0} ms");
+            if (result.Completed && result.Proposal is { } target)
+            {
+                verifiedActions.Add(new VerifiedActionRecord("visual_click", target.Description, result.Detail, DateTimeOffset.UtcNow));
+                UpdateUnified();
+            }
+            if (!result.Completed) phase = OperatorState.Failed;
+        }
+        finally { outline?.Dispose(); outline = null; }
     }
 }

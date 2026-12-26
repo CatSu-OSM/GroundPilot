@@ -1,0 +1,147 @@
+using System.Text.RegularExpressions;
+
+namespace GroundPilot.Core;
+
+// A visual target comes from a model interpretation of one specific selected-window frame.
+// It never carries execution authority by itself; VisualGrounding.Validate must pass before
+// any pointer dispatch, and the dispatch is a single approved left click at the region center.
+public sealed record VisualTargetProposal(
+    string Id,
+    string Description,
+    PixelRegion WindowRegion,
+    double Confidence,
+    Guid FrameSession,
+    long FrameId,
+    long FrameRevision,
+    DateTimeOffset FrameAt,
+    long Window,
+    int Process,
+    PixelRegion? WindowBounds,
+    uint Dpi,
+    string? SemanticTargetId = null,
+    DateTimeOffset ProposedAt = default);
+
+public sealed record VisualGroundingCheck(bool Allowed, string Reason);
+
+public static class VisualGrounding
+{
+    public const double MinimumConfidence = 0.7;
+    public const int MinimumRegionSize = 4;
+    public static readonly TimeSpan FrameFreshness = TimeSpan.FromSeconds(3);
+    public static readonly TimeSpan ProposalLifetime = TimeSpan.FromSeconds(10);
+
+    public static VisualTargetProposal? FromVision(
+        VisionObservation vision,
+        FrameInfo frame,
+        long frameRevision,
+        Observation observation,
+        string? semanticTargetId = null,
+        DateTimeOffset? proposedAt = null)
+    {
+        if (vision.WindowRegion is not { } region) return null;
+        return new VisualTargetProposal(
+            Guid.NewGuid().ToString("N")[..8],
+            vision.Description.Trim(),
+            region,
+            vision.Confidence ?? 0,
+            frame.Session,
+            frame.Id,
+            frameRevision,
+            frame.At,
+            observation.Window,
+            observation.Process,
+            observation.Bounds,
+            observation.Dpi,
+            semanticTargetId,
+            proposedAt ?? DateTimeOffset.UtcNow);
+    }
+
+    public static bool IsRestrictedDescription(string? description)
+    {
+        if (string.IsNullOrWhiteSpace(description)) return false;
+        return ProfileRegistry.DefaultRestrictedKeywords.Any(keyword =>
+            Regex.IsMatch(description, $@"\b{Regex.Escape(keyword)}\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
+    }
+
+    public static VisualGroundingCheck Validate(
+        VisualTargetProposal proposal,
+        Observation current,
+        FrameInfo? latestFrame,
+        long latestRevision,
+        bool approved,
+        DateTimeOffset now,
+        bool requireApproval = true)
+    {
+        if (proposal.Window != current.Window || proposal.Process != current.Process)
+            return new(false, "Window identity changed since the frame was captured.");
+        if (latestFrame is null)
+            return new(false, "No current selected-window frame.");
+        if (latestFrame.Session != proposal.FrameSession)
+            return new(false, "Proposal does not belong to the current capture session.");
+        if (latestRevision != proposal.FrameRevision)
+            return new(false, "Frame changed between proposal and dispatch.");
+        if (latestFrame.At > now || proposal.FrameAt > now || now - latestFrame.At > FrameFreshness)
+            return new(false, "Frame is stale; capture a fresh frame.");
+        if (proposal.ProposedAt == default || proposal.ProposedAt > now || now - proposal.ProposedAt > ProposalLifetime)
+            return new(false, "Visual target proposal expired.");
+        if (current.Bounds is not { } bounds)
+            return new(false, "Window bounds unavailable.");
+        if (proposal.WindowBounds != bounds)
+            return new(false, "Window bounds changed since the proposal.");
+        if (proposal.Dpi != current.Dpi || latestFrame.Dpi != current.Dpi)
+            return new(false, "Display scaling changed since the proposal.");
+        if (latestFrame.Width != bounds.Width || latestFrame.Height != bounds.Height)
+            return new(false, "Frame size does not match the window size.");
+        if (latestFrame.ScreenBounds is { } screen && screen != bounds)
+            return new(false, "Frame screen placement does not match the window bounds.");
+        if (!double.IsFinite(proposal.Confidence) || proposal.Confidence < MinimumConfidence)
+            return new(false, "Visual target confidence is below the threshold.");
+        if (string.IsNullOrWhiteSpace(proposal.Description) || proposal.Description.Length > 200)
+            return new(false, "Visual target description is missing or too long.");
+        if (IsRestrictedDescription(proposal.Description))
+            return new(false, "Visual target description matches a restricted operation.");
+        var region = proposal.WindowRegion;
+        if (region.Width < MinimumRegionSize || region.Height < MinimumRegionSize)
+            return new(false, "Proposed region is too small to be a reliable target.");
+        if (region.X < 0 || region.Y < 0 || (long)region.X + region.Width > latestFrame.Width || (long)region.Y + region.Height > latestFrame.Height)
+            return new(false, "Proposed region is outside the selected-window frame.");
+        if (requireApproval && !approved)
+            return new(false, "Explicit per-target approval is required.");
+        return new(true, "Visual target validated.");
+    }
+
+    public static PixelRegion ToScreen(VisualTargetProposal proposal, Observation current)
+    {
+        if (current.Bounds is not { } bounds || proposal.WindowBounds != bounds)
+            throw new InvalidOperationException("Window bounds changed.");
+        var region = proposal.WindowRegion;
+        return new PixelRegion(bounds.X + region.X, bounds.Y + region.Y, region.Width, region.Height);
+    }
+
+    public static (int X, int Y) Center(PixelRegion screenRegion) =>
+        (screenRegion.X + screenRegion.Width / 2, screenRegion.Y + screenRegion.Height / 2);
+
+    // Independent verification for a visual click: a fresh semantic observation must show a
+    // real state change in the authorized window. A click without observed change is unverified.
+    public static (bool Verified, string Detail) VerifyOutcome(Observation before, Observation after, int clickX, int clickY)
+    {
+        if (before.Window != after.Window || before.Process != after.Process || before.Bounds != after.Bounds || before.Dpi != after.Dpi)
+            return (false, "Window identity or geometry changed during visual verification.");
+        var oldTargets = before.Targets.OrderBy(t => t.Id).ToArray();
+        var newTargets = after.Targets.OrderBy(t => t.Id).ToArray();
+        if (oldTargets.Length != newTargets.Length)
+            return (true, "Control set changed after the visual click.");
+        for (int i = 0; i < oldTargets.Length; i++)
+        {
+            if (!Target.ExactMatch(oldTargets[i], newTargets[i]))
+                return (true, "Control state changed after the visual click.");
+        }
+        if (before.Title != after.Title)
+            return (true, "Window title changed after the visual click.");
+        return (false, $"No independent state change observed after the visual click at ({clickX}, {clickY}).");
+    }
+
+    public static bool MatchesKeyword(string description, string? label) =>
+        !string.IsNullOrWhiteSpace(label) &&
+        description.Contains(label, StringComparison.OrdinalIgnoreCase);
+}

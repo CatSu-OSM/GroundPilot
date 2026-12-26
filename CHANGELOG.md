@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.0-preview.1 — multimodal adaptive desktop intelligence
+
+- Added `UnifiedPerception` (`core/Multimodal.cs`): timestamped, source-tagged facts from UI Automation, OCR, local vision and verified actions; shown in the floating panel and used for spoken/typed reports.
+- Added `AdaptiveRouter`, `RouteKind` and `RouteMetrics` (`core/Routing.cs`): deterministic, text-model, OCR-assisted and clarification routes with measured latency and success rate.
+- Reworked `ObjectiveTracker` and `DynamicTaskEngine`: unresolved requirements block completion, every requirement and change-based outcome needs final fresh evidence, action-budget completion requires a verified claim, and observations are refreshed after model inference and after human approval.
+- Improved `OllamaDynamicPlanner` for small local models: tolerant JSON normalisation (snake_case, bare expected-result strings, numeric text values), explicit expected-result rules per action, warm-up and keep-alive, and clean failure when a model is unavailable.
+- Added safe supervised visual grounding (`core/VisualGrounding.cs`, `apps/desktop-windows/VisualGroundingEngine.cs`): fresh frame, local vision proposal with confidence, overlay, explicit approval, session/revision/freshness checks, hit-tested click with input guard, and independent UIA verification.
+- Added Fixture Layout D (painted canvas text and button absent from UIA, opt-in `--animate` for capture benchmarks) and live `--dynamic` trials for OCR, visual grounding and natural-language model reasoning.
+- Added synthetic voice regression results (`--voice`, `--compare`, `--spoken Notepad|Calculator`) and a `--soak <minutes>` sustained trial (capture FPS, UIA/OCR/task latencies, model warm-up, memory, CPU, cancellation).
+- Expanded core regression suite to 283 checks. See [v0.8 acceptance report](docs/acceptance-v0.8.md).
+
 ## 0.7.0-preview.2 — generalized validation and reliability
 
 - Fixed CI/portable packaging (`NETSDK1047` / `NETSDK1004`) in `scripts/publish.ps1` and `.github/workflows/ci.yml`, added `global.json`, and generated/verified `SHA256SUMS.txt`.

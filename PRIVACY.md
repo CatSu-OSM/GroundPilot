@@ -23,3 +23,7 @@ When an authorized dynamic session uses optional local Ollama planning, `Dynamic
 ## Adaptive preview
 
 Typed adapt requests share the current short disposable note, objective, capability summary, budgets, up to twelve OCR strings and three recent verification entries with the configured local Ollama process. Use disposable data. The task reader retains process state until task cleanup. Experimental speech uses child stdin and stdout with no listening port. Model contexts may remain resident between turns until mute or session teardown. No new microphone consent is implied.
+
+## Unified perception and visual grounding (v0.8)
+
+Unified perception is assembled in memory from data GroundPilot already collected: UI Automation controls, local OCR regions, cached vision descriptions and verified action records. No new data leaves the computer. A visual-grounding request sends one fresh selected-window frame to the local Ollama server together with the target description (and the model prompt), only after explicit local-only checks. The frame is held in memory; the overlay shows only the proposed region. Saved logs from the `--soak` or `--dynamic` development harnesses go to the console or a file path chosen by the tester, not to GroundPilot storage. Optional `GROUNDPILOT_MODEL_RAW_LOG` records malformed model replies only when set for diagnosis; leave it unset in normal use.

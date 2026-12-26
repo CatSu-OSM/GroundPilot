@@ -18,7 +18,11 @@ internal sealed class CaptureIndicator : Form
     public VoiceBar Voice {get;}
     private readonly Label app=new(){AutoSize=true,MaximumSize=new(330,0),UseMnemonic=false};
     private readonly Label seen = new() { AutoSize = true, MaximumSize = new(330, 0), ForeColor = Color.DimGray, UseMnemonic = false };
+    private readonly Label understanding = new() { AutoSize = true, MaximumSize = new(330, 0), ForeColor = Color.FromArgb(35, 35, 35), UseMnemonic = false };
+    private readonly Label requirements = new() { AutoSize = true, MaximumSize = new(330, 0), ForeColor = Color.FromArgb(0, 90, 60), UseMnemonic = false };
     public void Seen(string value) => seen.Text = value;
+    public void Understand(string value) => understanding.Text = value.Length > 260 ? value[..260] + "…" : value;
+    public void Requirements(string value) => requirements.Text = value.Length > 260 ? value[..260] + "…" : value;
     public CaptureIndicator(string stopKey, Action stop, Action pause, Action expand, Action<string> submit, Action changed, string application, IAudioCaptureProvider? audio=null)
     {
         Voice=new VoiceBar(audio);
@@ -28,7 +32,7 @@ internal sealed class CaptureIndicator : Form
         ShowInTaskbar = false;
         TopMost = true;
         StartPosition = FormStartPosition.Manual;
-        ClientSize = new Size(365,460);
+        ClientSize = new Size(365,500);
         AutoScroll = true;
         var area = Screen.PrimaryScreen!.WorkingArea;
         Location = new Point(area.Right - 380, area.Top + 12);
@@ -39,9 +43,9 @@ internal sealed class CaptureIndicator : Form
             button.Click += (_,_) => action();
             return button;
         }
-        panel.Controls.AddRange([Command("Stop", stop), Command("Pause", pause), Command("Revoke", stop), Command("Main", expand), status, app, seen, activity, Voice, goal, instruction, run, verifiedOutcome, feedback, approve, reject,
+        panel.Controls.AddRange([Command("Stop", stop), Command("Pause", pause), Command("Revoke", stop), Command("Main", expand), status, app, seen, understanding, requirements, activity, Voice, goal, instruction, run, verifiedOutcome, feedback, approve, reject,
             Command("Replan", () => submit(instruction.Text))]);
-        foreach (var control in new Control[] {status,app,seen,activity,Voice,goal,run,verifiedOutcome,feedback,reject}) panel.SetFlowBreak(control,true);
+        foreach (var control in new Control[] {status,app,seen,understanding,requirements,activity,Voice,goal,run,verifiedOutcome,feedback,reject}) panel.SetFlowBreak(control,true);
         Controls.Add(panel);
         instruction.TextChanged += (_,_) => changed();
         run.Click += (_,_) => submit(instruction.Text);
@@ -72,7 +76,7 @@ internal sealed class CaptureIndicator : Form
         pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
         run.Enabled = false;
         feedback.Text = details;
-        ClientSize = new Size(365,Math.Min(Screen.FromControl(this).WorkingArea.Height-60,500+feedback.PreferredHeight));
+        ClientSize = new Size(365,Math.Min(Screen.FromControl(this).WorkingArea.Height-60,540+feedback.PreferredHeight));
         approve.Visible = reject.Visible = true;
         try { return await pending.Task.WaitAsync(TimeSpan.FromSeconds(25), token); }
         finally
@@ -83,7 +87,7 @@ internal sealed class CaptureIndicator : Form
                 approve.Visible = reject.Visible = false;
                 instruction.Enabled = true;
                 feedback.Text = "";
-                ClientSize = new Size(365,460);
+                ClientSize = new Size(365,500);
             }
         }
     }

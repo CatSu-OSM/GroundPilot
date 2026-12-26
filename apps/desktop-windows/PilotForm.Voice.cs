@@ -51,6 +51,16 @@ internal sealed partial class PilotForm
         var command=VoiceCommands.Parse(transcript);
         if(command.Intent==VoiceIntent.Stop) { Stop(); return; }
         if(command.Intent==VoiceIntent.Mute) { panel.Voice.Mute(); return; }
+        // Questions and "what do you see" are answered read-only from the current perception;
+        // they are not permission to act and do not cancel a running task.
+        if(command.Intent is VoiceIntent.Explain or VoiceIntent.Inspect)
+        {
+            UpdateUnified();
+            string answer = unifiedState is { } state ? UnifiedPerception.Describe(state)
+                : observation is { } obs ? $"I see {obs.Targets.Length} controls in {obs.Title}." : "No fresh observation yet.";
+            Log("Report: " + answer);
+            return;
+        }
         Correct();
         int current=++turn;
         var token=session.Token;
@@ -115,6 +125,10 @@ internal sealed partial class PilotForm
             _ when message.StartsWith("No current OCR")=>"Enable local OCR and return to the target.",
             _ when message.StartsWith("Stopped: ")=>"Stopped. "+message[9..],
             _ when message.StartsWith("Verified ")=>"Completed. "+message.Split('·')[0],
+            _ when message.StartsWith("Completed:")=>"Completed. "+message[10..].Split('(')[0].Trim(),
+            _ when message.StartsWith("Incomplete:")=>"Incomplete. "+message[11..],
+            _ when message.StartsWith("Visual grounding (verified)")=>"Visual target verified.",
+            _ when message.StartsWith("Visual grounding (")=>"Visual target was not verified.",
             _ when message.Contains("User took control")=>"Paused for you.",
             _ when message.Contains("verified · dispatch") && Environment.TickCount64-lastAnnouncement>6000 =>
                 "Step verified.",

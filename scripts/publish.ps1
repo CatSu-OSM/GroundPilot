@@ -4,7 +4,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$destination = Join-Path $root 'dist/GroundPilot-0.7.0-preview.2'
+$destination = Join-Path $root 'dist/GroundPilot-0.8.0-preview.1'
 if (Test-Path $destination) { Remove-Item -Recurse -Force $destination }
 
 if ($NoRestore) {
@@ -28,7 +28,7 @@ New-Item -ItemType Directory -Force -Path $docs | Out-Null
 foreach ($file in 'SECURITY.md','PRIVACY.md','ARCHITECTURE.md','CHANGELOG.md','ROADMAP.md') {
     Copy-Item -LiteralPath (Join-Path $root $file) -Destination $destination
 }
-Copy-Item -LiteralPath (Join-Path $root 'docs/acceptance-v0.5.md'),(Join-Path $root 'docs/TESTING.md'),(Join-Path $root 'docs/acceptance-v0.6.md'),(Join-Path $root 'docs/acceptance-v0.7.md') -Destination $docs
+Copy-Item -LiteralPath (Join-Path $root 'docs/acceptance-v0.5.md'),(Join-Path $root 'docs/TESTING.md'),(Join-Path $root 'docs/acceptance-v0.6.md'),(Join-Path $root 'docs/acceptance-v0.7.md'),(Join-Path $root 'docs/acceptance-v0.8.md') -Destination $docs
 
 if ($WithVoice) {
     & (Join-Path $root 'scripts/install-voice.ps1') -Destination $destination
@@ -44,7 +44,8 @@ $required = @(
     'README.md',
     'LICENSE',
     'docs/TESTING.md',
-    'docs/acceptance-v0.7.md'
+    'docs/acceptance-v0.7.md',
+    'docs/acceptance-v0.8.md'
 )
 foreach ($rel in $required) {
     $full = Join-Path $destination $rel

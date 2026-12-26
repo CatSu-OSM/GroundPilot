@@ -7,7 +7,7 @@ public record AudioDevice(int Id,string Name)
     public override string ToString()=>Name;
 }
 public record Transcript(string Text, bool Final, double? Confidence=null);
-public enum VoiceIntent { Review, Goal, DynamicGoal, Inspect, Read, Guide, Pause, Stop, Reset, Resume, Mute }
+public enum VoiceIntent { Review, Goal, DynamicGoal, Inspect, Explain, Read, Guide, Pause, Stop, Reset, Resume, Mute }
 public record Spoken(VoiceIntent Intent, string Text="");
 public interface IAudioCaptureProvider
 {
@@ -52,7 +52,7 @@ public static class VoiceCommands
         if(input.Confidence is <0.65 || text.Any(char.IsControl)) return new(VoiceIntent.Review);
         if(lower is "start over" or "reset") return new(VoiceIntent.Reset);
         if(lower is "resume" or "replan" or "try again") return new(VoiceIntent.Resume);
-        if(lower is "what can you see" or "inspect") return new(VoiceIntent.Inspect,"inspect");
+        if(lower is "what can you see" or "what do you see" or "inspect" or "describe the screen" or "describe the window" or "what is on the screen" or "what's on the screen") return new(VoiceIntent.Inspect,"inspect");
         if(lower is "read the screen" or "read screen") return new(VoiceIntent.Read,"read screen");
         var hint=Regex.Match(text,@"^(?:highlight|show me where (?:the )?)(.+?)(?: is)?$",RegexOptions.IgnoreCase);
         if(hint.Success) return new(VoiceIntent.Guide,"highlight "+hint.Groups[1].Value.Trim());
@@ -63,6 +63,10 @@ public static class VoiceCommands
         string math=Regex.Replace(lower,@"\b[a-z]+\b",m=> Array.IndexOf(Numbers,m.Value) is int n && n>=0 ? n.ToString() : m.Value);
         if(Regex.IsMatch(math,@"^(?:(?:calculate|compute|what is) )?[0-9]{1,4}\s*(?:plus|minus|times|\+|-|x|\*)\s*[0-9]{1,4}$"))
             return new(VoiceIntent.Goal,math);
+        // Questions about the application are answered read-only; they never start an action.
+        if(Regex.IsMatch(lower,@"^(what|where|which|who|whose|why|how|is|are|does|do|can|could|should|would|did|was|were)\b") ||
+            text.EndsWith('?'))
+            return new(VoiceIntent.Explain,text);
         if(Regex.IsMatch(lower,@"^(?:set|type|enter|click|press|invoke|check|uncheck|toggle|select|choose|switch to|open tab|expand|collapse|focus|slider)\s+.+$"))
             return new(VoiceIntent.DynamicGoal,text);
         return new(VoiceIntent.Review,text);

@@ -340,6 +340,162 @@ var dupBtn2 = new Target("2.2", "Apply", "Button", 100, 10, 80, 25, true, false,
 var dupObs = dynObs with { Targets = [dupBtn1, dupBtn2] };
 Equal(false, broker.CheckSemantic(dynSession, dupObs, dupObs, new(SemanticOp.Invoke, "2.1"), true, dynNow, fixtureExe).Allowed);
 
+// --- v0.8 Multimodal adaptive desktop intelligence checks ---
+// 1. ObjectiveTracker never drops unresolved clauses and never accepts actions alone as completion.
+var mixedGoal = "make the profile friendly then click Apply Settings";
+var mixedReqs = ObjectiveTracker.ExtractRequirements(mixedGoal, dynSession, dynObs);
+Equal(2, mixedReqs.Count);
+Equal(true, mixedReqs[0].Unresolved);
+Equal(false, mixedReqs[1].Unresolved);
+var mixedPartial = dynObs with { Targets = [..dynObs.Targets, tBanner with { Label = "Applied: Ready" }] };
+var mixedEval = ObjectiveTracker.EvaluateFinalObjective(dynObs, mixedPartial, mixedReqs, 1);
+Equal(false, mixedEval.AllSatisfied);
+Equal(true, mixedEval.Summary.Contains("unresolved"));
+var noReqEval = ObjectiveTracker.EvaluateFinalObjective(dynObs, mixedPartial, [], 4);
+Equal(false, noReqEval.AllSatisfied);
+Equal(true, noReqEval.Summary.Contains("successful actions alone"));
+var claimEval = ObjectiveTracker.EvaluateFinalObjective(dynObs, obsAfterEdit, [], 1,
+    new DynamicProposal("done", ExpectedResult: new(ExpectedOutcomeTypes.ControlValueEquals, "1.1", "Alice")));
+Equal(true, claimEval.AllSatisfied);
+var badClaimEval = ObjectiveTracker.EvaluateFinalObjective(dynObs, obsAfterEdit, [], 1,
+    new DynamicProposal("done", ExpectedResult: new(ExpectedOutcomeTypes.ControlValueEquals, "1.1", "Bob"), ObjectiveSatisfied: true));
+Equal(false, badClaimEval.AllSatisfied);
+// Deceptive model completion: flag alone and mismatched claim rejected.
+var deceptiveEval = ObjectiveTracker.EvaluateFinalObjective(dynObs, obsAfterEdit, mixedReqs, 1,
+    new DynamicProposal("done", Reason: "all done", ObjectiveSatisfied: true));
+Equal(false, deceptiveEval.AllSatisfied);
+var satisfiedProfile = new ObjectiveRequirement("set profile", p1!.ExpectedResult, Unresolved: false, Satisfied: true, Detail: "verified", VerifiedAt: dynNow.AddSeconds(1));
+var mismatchEval = ObjectiveTracker.EvaluateFinalObjective(dynObs, obsAfterEdit, [satisfiedProfile], 1,
+    new DynamicProposal("done", ObjectiveSatisfied: true, ExpectedResult: new(ExpectedOutcomeTypes.ControlValueEquals, "1.1", "Mallory")));
+Equal(false, mismatchEval.AllSatisfied);
+// Change-type requirements require recorded independent evidence at or before the final observation.
+var changeReq = new ObjectiveRequirement("click Apply Settings", new(ExpectedOutcomeTypes.StateTextChanged, "1.5"), Unresolved: false, Satisfied: true, Detail: "changed");
+Equal(false, ObjectiveTracker.EvaluateFinalObjective(obsWithBanner, obsAfterBanner, [changeReq], 1).AllSatisfied);
+var changeRecorded = changeReq with { VerifiedAt = dynNow };
+Equal(true, ObjectiveTracker.EvaluateFinalObjective(obsWithBanner, obsAfterBanner with { At = dynNow }, [changeRecorded], 1).AllSatisfied);
+// A previously verified outcome that no longer holds blocks completion.
+var staleOutcome = new VerifiedOutcome(new(ExpectedOutcomeTypes.ControlValueEquals, "1.1", "Alice"), dynObs, dynNow, "Verified");
+var staleEval = ObjectiveTracker.EvaluateFinalObjective(dynObs, dynObs with { Targets = [tEdit with { Value = "Changed" }, tCheck, tSlider, tApply] },
+    [satisfiedProfile], 1, null, [staleOutcome]);
+Equal(false, staleEval.AllSatisfied);
+Equal(false, ObjectiveTracker.EvaluateFinalObjective(dynObs, obsAfterEdit with { Window = 999 }, [], 0,
+    new DynamicProposal("done", ExpectedResult: new(ExpectedOutcomeTypes.ControlValueEquals, "1.1", "Alice"))).AllSatisfied);
+// Budget edge: the deterministic planner reports done once every clause is completed.
+Equal("done", DynamicPlanner.TryPlanDeterministic(multiGoal, dynSession, obsAfterEdit, ["a", "b", "c"])?.Action);
+
+// 2. Tolerant model JSON parsing keeps independent validation.
+var tolerant = DynamicPlanner.ParseProposal("""{"action":"set_value","target_id":"1.1","value":"Alice","expected_result":"control_value_equals","reason":"set name","objective_satisfied":false}""");
+Equal("control_value_equals", tolerant.ExpectedResult?.Type);
+Equal("1.1", tolerant.ExpectedResult?.TargetId);
+Equal("Alice", tolerant.ExpectedResult?.Value);
+Equal(true, DynamicPlanner.ValidateProposal(tolerant, dynSession, dynObs, dynObs, true, dynNow, fixtureExe).Allowed);
+var tolerantToggle = DynamicPlanner.ParseProposal("""{"action":"toggle","target_id":"1.2","value":"On","expected_result":"checkbox_state"}""");
+Equal("On", tolerantToggle.ExpectedResult?.Value);
+Equal(true, DynamicPlanner.ValidateProposal(tolerantToggle, dynSession, dynObs, dynObs, true, dynNow, fixtureExe).Allowed);
+var tolerantBad = DynamicPlanner.ParseProposal("""{"action":"invoke","target_id":"1.5","expected_result":"magic_success"}""");
+Equal(false, DynamicPlanner.ValidateProposal(tolerantBad, dynSession, dynObs, dynObs, true, dynNow, fixtureExe).Allowed);
+var tolerantNumeric = DynamicPlanner.ParseProposal("""{"action":"SET_SLIDER","target_id":"1.3","value":65,"expected_result":{"type":"slider_value","target_id":"1.3","value":65}}""");
+Equal("65", tolerantNumeric.Value);
+Equal("65", tolerantNumeric.ExpectedResult?.Value);
+Equal(true, DynamicPlanner.ValidateProposal(tolerantNumeric, dynSession, dynObs, dynObs, true, dynNow, fixtureExe).Allowed);
+
+// 3. Unified multimodal perception keeps source, time and confidence; semantic data is preferred.
+var uFrame = new FrameInfo(Guid.NewGuid(), 21, dynNow, 500, 500, 96, dynObs.Bounds);
+var uOcr = new TextObservation(uFrame, [new RecognizedText("Profile Name", new PixelRegion(10, 10, 100, 20), 91), new RecognizedText("Canvas code 7391", new PixelRegion(40, 250, 150, 24), 88)]);
+var uVision = new VisionObservation("Blue button on a white canvas", new PixelRegion(40, 120, 260, 64), 0.82);
+var uVerified = new VerifiedActionRecord("set_value", "Profile Name", "Control value equals 'Alice'.", dynNow);
+var unified = UnifiedPerception.Build("Fixture A", dynObs, uFrame, uOcr, uVision, new VisualChange("Pixels changed"), 7, [uVerified]);
+Equal(1, unified.RecentVerified.Count);
+Equal(1, unified.Facts.Count(f => f.Source == FactSource.Ocr));
+Equal("Canvas code 7391", unified.Facts.Single(f => f.Source == FactSource.Ocr).Summary);
+Equal(0.88, unified.Facts.Single(f => f.Source == FactSource.Ocr).Confidence);
+Equal("vision_interpretation", unified.Facts.Single(f => f.Source == FactSource.Vision).Kind);
+Equal(0.82, unified.Facts.Single(f => f.Source == FactSource.Vision).Confidence);
+Equal(1, unified.Facts.Count(f => f.Source == FactSource.VerifiedAction));
+Equal(true, unified.Facts.Where(f => f.Source == FactSource.Semantic).All(f => f.Confidence == 1.0));
+Equal(7, unified.FrameRevision);
+Equal(dynNow, unified.Facts.Single(f => f.Source == FactSource.Vision).At);
+var described = UnifiedPerception.Describe(unified);
+Equal(true, described.Contains("Fixture A"));
+Equal(true, described.Contains("Canvas code 7391"));
+Equal(true, described.Contains("not an established fact"));
+Equal(true, described.Contains("Last verified action"));
+
+// 4. Adaptive routing and measured route metrics.
+Equal(RouteKind.Deterministic, AdaptiveRouter.Select(true, true, true, true, false, true, true).Route);
+Equal(RouteKind.TextModel, AdaptiveRouter.Select(false, true, true, true, true, true, true).Route);
+Equal(RouteKind.OcrAssisted, AdaptiveRouter.Select(false, true, true, false, true, true, true).Route);
+Equal(RouteKind.VisionModel, AdaptiveRouter.Select(false, true, true, false, false, true, true).Route);
+Equal(RouteKind.Clarification, AdaptiveRouter.Select(false, false, true, false, true, false, true).Route);
+Equal(true, UnifiedPerception.SemanticCovers(dynObs, "set Profile Name to Alice"));
+Equal(false, UnifiedPerception.SemanticCovers(dynObs, "press the hidden canvas trigger"));
+Equal(true, UnifiedPerception.OcrCovers(["Canvas code 7391"], "read the Canvas code"));
+Equal(false, UnifiedPerception.OcrCovers(null, "read the Canvas code"));
+var routeMetrics = new RouteMetrics();
+routeMetrics.Record(RouteKind.Deterministic, true, 4);
+routeMetrics.Record(RouteKind.TextModel, true, 1200);
+routeMetrics.Record(RouteKind.TextModel, false, 800);
+var tm = routeMetrics.Snapshot(RouteKind.TextModel);
+Equal(2, tm.Attempts);
+Equal(1, tm.Successes);
+Equal(1000.0, tm.AverageMs);
+Equal(0, routeMetrics.Snapshot(RouteKind.VisionModel).Attempts);
+Equal(true, routeMetrics.Summary().Contains("TextModel: 1/2 ok"));
+
+// 5. Safe visual grounding validation.
+var vFrame = new FrameInfo(Guid.NewGuid(), 31, dynNow.AddSeconds(-1), 500, 500, 96, dynObs.Bounds);
+var vVision = new VisionObservation("Blue button labeled Canvas Preview Button", new PixelRegion(40, 120, 300, 64), 0.9);
+var vProposal = VisualGrounding.FromVision(vVision, vFrame, 3, dynObs, proposedAt: dynNow)!;
+Equal(true, vProposal != null);
+Equal(true, VisualGrounding.Validate(vProposal, dynObs, vFrame, 3, true, dynNow).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal, dynObs, vFrame, 3, false, dynNow).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal, dynObs, vFrame, 4, true, dynNow).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal, dynObs, vFrame with { Session = Guid.NewGuid() }, 3, true, dynNow).Allowed);
+Equal(true, VisualGrounding.Validate(vProposal, dynObs, vFrame with { Id = 999 }, 3, true, dynNow).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal, dynObs, vFrame, 3, true, dynNow.AddSeconds(4)).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal, dynObs with { Process = 999 }, vFrame, 3, true, dynNow).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal, dynObs with { Bounds = new(5, 5, 500, 500) }, vFrame, 3, true, dynNow).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal, dynObs with { Dpi = 144 }, vFrame, 3, true, dynNow).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal! with { Confidence = 0.4 }, dynObs, vFrame, 3, true, dynNow).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal! with { WindowRegion = new PixelRegion(10, 10, 2, 2) }, dynObs, vFrame, 3, true, dynNow).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal! with { WindowRegion = new PixelRegion(480, 10, 40, 10) }, dynObs, vFrame, 3, true, dynNow).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal! with { Description = "Delete all files button" }, dynObs, vFrame, 3, true, dynNow).Allowed);
+Equal(false, VisualGrounding.Validate(vProposal!, dynObs, vFrame with { Width = 600 }, 3, true, dynNow).Allowed);
+Equal(null, VisualGrounding.FromVision(new VisionObservation("No region", null), vFrame, 3, dynObs));
+Equal(new PixelRegion(40, 120, 300, 64), VisualGrounding.ToScreen(vProposal!, dynObs));
+Equal((190, 152), VisualGrounding.Center(new PixelRegion(40, 120, 300, 64)));
+var negObs = dynObs with { Bounds = new PixelRegion(-1920, 100, 500, 500) };
+var negFrame = vFrame with { ScreenBounds = negObs.Bounds };
+var negProposal = VisualGrounding.FromVision(vVision, negFrame, 5, negObs, proposedAt: dynNow)!;
+Equal(new PixelRegion(-1880, 220, 300, 64), VisualGrounding.ToScreen(negProposal, negObs));
+Equal(true, VisualGrounding.Validate(negProposal, negObs, negFrame, 5, true, dynNow).Allowed);
+var vAfter = dynObs with { Targets = [..dynObs.Targets, tBanner with { Label = "Canvas state: Clicked 1" }] };
+Equal(true, VisualGrounding.VerifyOutcome(dynObs, vAfter, 170, 152).Verified);
+Equal(false, VisualGrounding.VerifyOutcome(dynObs, dynObs, 170, 152).Verified);
+Equal(false, VisualGrounding.VerifyOutcome(dynObs, dynObs with { Window = 888 }, 170, 152).Verified);
+
+// Resized window: absolute state checks stay valid for the same window; change-based checks stay strict.
+var resizedObs = obsAfterEdit with { Bounds = new PixelRegion(0, 0, 500, 430) };
+Equal(true, DynamicVerification.Verify(dynObs, resizedObs, p2!).Verified);
+Equal(false, DynamicVerification.Verify(dynObs, resizedObs, new DynamicProposal("invoke", "1.5", null, new(ExpectedOutcomeTypes.StateTextChanged, "1.5"))).Verified);
+Equal(false, DynamicVerification.Verify(dynObs, obsAfterEdit with { Window = 778 }, p2!).Verified);
+
+// 6. Voice intents for read-only conversation and vision confidence parsing.
+Equal(VoiceIntent.Inspect, Say("What do you see?").Intent);
+Equal(VoiceIntent.Inspect, Say("describe the window").Intent);
+var explain = Say("Where is the profile name field?");
+Equal(VoiceIntent.Explain, explain.Intent);
+Equal("Where is the profile name field", explain.Text);
+Equal(VoiceIntent.Explain, Say("Is Auto Sync checked?").Intent);
+Equal(VoiceIntent.Goal, Say("what is 12 plus 7").Intent);
+Equal(VoiceIntent.DynamicGoal, VoiceCommands.Parse(new("set Profile Name to Alice", true, 0.9)).Intent);
+Equal(VoiceIntent.Review, Say("yes").Intent);
+Equal(VoiceIntent.Review, Say("approve").Intent);
+var visionConfidence = OllamaPlanner.ParseVision("""{"description":"Run button","region":{"x":80,"y":240,"width":520,"height":128},"confidence":0.85}""", vFrame);
+Equal<double?>(0.85, visionConfidence.Confidence);
+Equal(new PixelRegion(40, 120, 260, 64), visionConfidence.WindowRegion);
+Equal<double?>(null, OllamaPlanner.ParseVision("""{"description":"x","confidence":7}""", vFrame).Confidence);
+
 Console.WriteLine($"Passed {checks + 1} checks.");
 
 sealed class TestInput:IAudioCaptureProvider

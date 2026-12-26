@@ -14,15 +14,19 @@ internal static class Program
             if (args[i].Equals("--layout", StringComparison.OrdinalIgnoreCase))
                 layout = args[i + 1].ToUpperInvariant();
         }
-        Application.Run(new FixtureForm(layout));
+        bool animate = args.Any(a => a.Equals("--animate", StringComparison.OrdinalIgnoreCase));
+        Application.Run(new FixtureForm(layout, animate));
     }
 }
 
 internal sealed class FixtureForm : Form
 {
     private readonly Panel host = new() { Dock = DockStyle.Fill, Padding = new Padding(14) };
+    private readonly System.Windows.Forms.Timer? animation;
+    private Panel? tick;
+    private int animationTick;
 
-    public FixtureForm(string layout)
+    public FixtureForm(string layout, bool animate = false)
     {
         Text = $"GroundPilot Test Fixture · Layout {layout}";
         Size = new Size(460, 460);
@@ -30,6 +34,27 @@ internal sealed class FixtureForm : Form
         Font = new Font("Segoe UI", 10);
         Controls.Add(host);
         BuildLayout(layout);
+        // Opt-in animation for capture benchmarks: a tiny blinking indicator in the host padding
+        // produces continuous visible changes so Windows Graphics Capture keeps delivering frames.
+        if (animate)
+        {
+            tick = new Panel { Size = new Size(8, 8), Location = new Point(3, 3), BackColor = Color.MediumSeaGreen };
+            Controls.Add(tick);
+            tick.BringToFront();
+            animation = new System.Windows.Forms.Timer { Interval = 33 };
+            animation.Tick += (_, _) =>
+            {
+                animationTick++;
+                tick.BackColor = (animationTick / 3) % 2 == 0 ? Color.MediumSeaGreen : Color.Goldenrod;
+            };
+            animation.Start();
+        }
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        animation?.Dispose();
+        base.OnFormClosed(e);
     }
 
     private void BuildLayout(string layout)
@@ -43,6 +68,9 @@ internal sealed class FixtureForm : Form
                 break;
             case "C":
                 BuildLayoutC();
+                break;
+            case "D":
+                BuildLayoutD();
                 break;
             default:
                 BuildLayoutA();
@@ -125,6 +153,39 @@ internal sealed class FixtureForm : Form
         container.Controls.Add(body);
         container.Controls.Add(menu);
         MainMenuStrip = menu;
+        host.Controls.Add(container);
+    }
+
+    // Layout D exposes no UIA control for its canvas button or painted text. It is used for OCR
+    // assistance and supervised visual grounding of a custom-drawn control.
+    private void BuildLayoutD()
+    {
+        var container = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
+        var state = new Label { Text = "Canvas state: Idle", AutoSize = true, Dock = DockStyle.Bottom, ForeColor = Color.DarkGreen };
+        int clicks = 0;
+        var canvas = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
+        Rectangle ButtonRect() => new(40, 120, 300, 64);
+        canvas.Paint += (_, e) =>
+        {
+            using var title = new Font("Segoe UI", 12, FontStyle.Bold);
+            using var buttonFont = new Font("Segoe UI", 13, FontStyle.Bold);
+            using var body = new Font("Segoe UI", 12);
+            e.Graphics.Clear(Color.White);
+            e.Graphics.DrawString("Canvas workspace", title, Brushes.Black, 40, 24);
+            e.Graphics.FillRectangle(Brushes.RoyalBlue, ButtonRect());
+            e.Graphics.DrawString("Canvas Preview Button", buttonFont, Brushes.White, 56, 136);
+            e.Graphics.DrawString($"Clicks: {clicks}", body, Brushes.Black, 40, 214);
+            e.Graphics.DrawString("Canvas code 7391", body, Brushes.DarkRed, 40, 254);
+        };
+        canvas.MouseDown += (_, e) =>
+        {
+            if (e.Button != MouseButtons.Left || !ButtonRect().Contains(e.Location)) return;
+            clicks++;
+            state.Text = $"Canvas state: Clicked {clicks}";
+            canvas.Invalidate();
+        };
+        container.Controls.Add(canvas);
+        container.Controls.Add(state);
         host.Controls.Add(container);
     }
 }

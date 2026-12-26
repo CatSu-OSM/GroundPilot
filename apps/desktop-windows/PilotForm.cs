@@ -28,7 +28,7 @@ internal sealed partial class PilotForm : Form
     private readonly List<string> events=[];
     public PilotForm()
     {
-        Text="GroundPilot 0.7 preview"; Size=new(1140,820); MinimumSize=new(900,620);
+        Text="GroundPilot 0.8 preview"; Size=new(1140,820); MinimumSize=new(900,620);
         Font=new Font("Segoe UI",10); BackColor=Color.FromArgb(239,243,248);
         var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(16),ColumnCount=2,RowCount=1};
         layout.ColumnStyles.Add(new(SizeType.Percent,38)); layout.ColumnStyles.Add(new(SizeType.Percent,62));
@@ -61,6 +61,7 @@ internal sealed partial class PilotForm : Form
         rateLimit.ValueChanged+=(_,_)=>{if(pipeline is {} active)active.MaxRate=(int)rateLimit.Value;};
         ocrEnabled.CheckedChanged+=(_,_)=>ResetOcr();
         visionEnabled.CheckedChanged+=(_,_)=>visionRequest?.Cancel();
+        model.Leave+=async(_,_)=>await WarmupModelAsync();
         picture.Paint+=DrawAnnotations;
         windows.SelectedIndexChanged+=(_,_)=>Stop();
         mode.SelectedIndexChanged+=(_,_)=>{if(busy || grant!=null || dynamicSession!=null)Stop(); else InstructionChanged();};
@@ -251,7 +252,9 @@ internal sealed partial class PilotForm : Form
             if(!preliminary.Allowed)throw new InvalidOperationException(preliminary.Reason);
             if(proposal.Type=="report")
             {
-                Log("Report: "+(spoken ? $"I see {original.Targets.Length} controls, including {original.Targets.Count(t=>t.Kind=="Button")} buttons." : proposal.Text));
+                UpdateUnified();
+                string? spokenReport = unifiedState is { } unified ? UnifiedPerception.Describe(unified) : null;
+                Log("Report: "+(spoken ? spokenReport ?? $"I see {original.Targets.Length} controls, including {original.Targets.Count(t=>t.Kind=="Button")} buttons." : proposal.Text));
                 return;
             }
             var target=original.Targets.Single(t=>t.Id==proposal.TargetId);

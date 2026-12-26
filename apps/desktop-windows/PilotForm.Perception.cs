@@ -28,6 +28,11 @@ internal sealed partial class PilotForm
     private DateTimeOffset nextInspection, nextOcr, lastMetrics, started;
     private TimeSpan lastCpu;
     private string? ocrError, inspectionError, semanticChange;
+    private UnifiedState? unifiedState;
+    private readonly List<VerifiedActionRecord> verifiedActions = [];
+    private readonly RouteMetrics routeMetrics = new();
+    private long visionRevision = -1;
+    private string lastVisionInstruction = "";
 
     private void StartPerception(WindowChoice window)
     {
@@ -69,6 +74,10 @@ internal sealed partial class PilotForm
         frame = null;
         vision = null;
         guidedTarget = null;
+        unifiedState = null;
+        visionRevision = -1;
+        lastVisionInstruction = "";
+        verifiedActions.Clear();
         ResetOcr();
         revision = 0;
         inspectionError = semanticChange = null;
@@ -179,6 +188,7 @@ internal sealed partial class PilotForm
             uiaTotal += watch.Elapsed.TotalMilliseconds;
             semanticChange = ClassifyControls(observation, next);
             observation = next;
+            UpdateUnified();
             var previewLabels = string.Join(", ", next.Targets.Where(t => t.Label.Length > 0).Select(t => t.Label).Distinct().Take(5));
             string scopeTag = dynamicSession is { } ds
                 ? $"{ds.Profile.ProfileId} ({(ds.AllowWrite ? "Read+Write" : "Read-Only")}, {ds.RemainingActions} left)"
@@ -229,6 +239,7 @@ internal sealed partial class PilotForm
                 lastText = text;
                 screenText = result;
                 ocrError = null;
+                UpdateUnified();
                 picture.Invalidate();
             }
             catch (OperationCanceledException)
@@ -251,10 +262,16 @@ internal sealed partial class PilotForm
         visionRequest = request;
         try
         {
-            string instruction = task.Text;
+            string instruction = task.Text.Trim();
             string modelName = model.Text.Trim();
             var observationForModel = new PerceptionObservation(original, info, screenText, visualChange);
             long sourceRevision = revision;
+            if (vision != null && visionRevision == sourceRevision && frame?.Session == info.Session &&
+                lastVisionInstruction == instruction && (DateTimeOffset.UtcNow - info.At).TotalSeconds <= 30)
+            {
+                Log($"Vision report reused for the unchanged frame (no new inference): {vision.Description}");
+                return;
+            }
             using var image = new Bitmap(bitmap);
             var watch = Stopwatch.StartNew();
             Log("Describing the selected frame with local Ollama…");
@@ -263,9 +280,12 @@ internal sealed partial class PilotForm
             request.Token.ThrowIfCancellationRequested();
             if(revision!=sourceRevision || frame?.Session!=info.Session)throw new InvalidOperationException("Frame changed. Refresh the description.");
             Log($"Vision report ({watch.Elapsed.TotalMilliseconds:F0} ms): {result.Description}");
-            if (revision == sourceRevision && frame?.Session == info.Session && SelectedMode != Mode.Observe)
+            if (revision == sourceRevision && frame?.Session == info.Session)
             {
-                vision = result;
+                visionRevision = sourceRevision;
+                lastVisionInstruction = instruction;
+                if (SelectedMode != Mode.Observe) vision = result;
+                UpdateUnified();
                 picture.Invalidate();
             }
         }
@@ -325,6 +345,28 @@ internal sealed partial class PilotForm
             $"Frame wait {Average(compositorTotal, compositorSamples)} · readback {Average(captureTotal, frames)} · change {Average(detectionTotal, frames)} · UIA {Average(uiaTotal, inspections)} · OCR {Average(ocrTotal, ocrRuns)}\n" +
             $"GroundPilot CPU {cpu:F1}% · working set {process.WorkingSet64 / 1048576} MiB" +
             (inspectionError is null ? "" : "\nUIA: " + inspectionError);
+    }
+
+    private void UpdateUnified()
+    {
+        if (observation is not { } obs) return;
+        unifiedState = UnifiedPerception.Build(
+            dynamicSession?.Profile.DisplayName ?? grant?.App.ToString() ?? Selected?.Title ?? "selected window",
+            obs, frame, screenText, vision, visualChange, (int)revision, verifiedActions);
+        indicator?.Understand(UnifiedPerception.Describe(unifiedState));
+    }
+
+    private async Task WarmupModelAsync()
+    {
+        if (provider.SelectedIndex != 1 || string.IsNullOrWhiteSpace(model.Text)) return;
+        string name = model.Text.Trim();
+        try
+        {
+            double ms = await OllamaDynamicPlanner.WarmupAsync(name, session.Token);
+            Log($"Model warm-up: {name} ready in {ms:F0} ms (keep_alive {OllamaDynamicPlanner.KeepAlive}).");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Log("Model warm-up unavailable: " + ex.Message); }
     }
 
     private static string Average(double total, long count) => count > 0 ? $"{total / count:F1} ms" : "—";

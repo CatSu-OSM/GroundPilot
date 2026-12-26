@@ -16,7 +16,7 @@ jobs:
         run: ./scripts/publish.ps1 -WithVoice:($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch')
       - shell: pwsh
         run: |
-          $root = Resolve-Path dist/GroundPilot-0.7.0-preview.2
+          $root = Resolve-Path dist/GroundPilot-0.8.0-preview.1
           Test-Path (Join-Path $root 'SHA256SUMS.txt') | Out-Null
           $proc = Start-Process (Join-Path $root 'fixture/GroundPilot.TestFixture.exe') -ArgumentList '--layout','A' -PassThru
           Start-Sleep -Seconds 2
@@ -24,5 +24,5 @@ jobs:
           Stop-Process -Id $proc.Id -Force
       - uses: actions/upload-artifact@v6
         with:
-          name: GroundPilot-0.7.0-preview.2-win-x64
-          path: dist/GroundPilot-0.7.0-preview.2
+          name: GroundPilot-0.8.0-preview.1-win-x64
+          path: dist/GroundPilot-0.8.0-preview.1

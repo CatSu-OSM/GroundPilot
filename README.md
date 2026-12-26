@@ -1,6 +1,15 @@
-# GroundPilot 0.7 — general-purpose supervised interaction
+# GroundPilot 0.8.0-preview.1 — multimodal adaptive desktop intelligence
 
 GroundPilot is a local-first Windows desktop assistant built around the [project blueprint](GroundPilot%20Project%20Blueprint.md). Voice and text share the same supervised workflows and permission broker.
+
+## What is new in 0.8
+
+- **Unified perception.** `UnifiedPerception` combines UI Automation controls, local OCR text, optional vision observations and recently verified actions into one timestamped state with source confidence. Semantic (UIA) facts win when available; OCR, vision and established facts stay labeled as such. The floating panel shows what GroundPilot understands and which requirements are outstanding.
+- **Adaptive routing.** `AdaptiveRouter` picks the cheapest reliable route: deterministic fast-path, local text model, OCR-assisted reasoning, or user clarification. Route names, success counts and latency are logged per step.
+- **Local model reasoning.** With a local Ollama model selected (for example `qwen3-vl:4b-instruct`), free-form objectives are planned one validated action at a time. The engine re-observes after slow inference and after human approval, never completes an objective with unresolved requirements, and independently verifies every outcome. Unavailable models fail cleanly without dispatch. Leaving the model field warms the model; keep-alive defaults to 5 minutes (`GROUNDPILOT_KEEP_ALIVE`).
+- **Safe visual grounding.** In an authorized write session, an objective that starts with `visually click <description>` (for example `visually click the blue button labeled Canvas Preview Button`) asks the local vision model to locate a visible control that is missing from UI Automation. The proposed region is drawn on a non-activating overlay and needs explicit approval. Dispatch re-checks a fresh frame, the frame session and revision, window identity, geometry, hit testing and human input; the result is verified independently in UI Automation. Low-confidence, ambiguous, restricted or stale targets are rejected.
+- **Fixture Layout D** (`--layout D`) adds a custom-drawn canvas button and painted text that UI Automation cannot see, for OCR and visual-grounding trials.
+- **Live trials.** `desktop-tests` adds `--dynamic` trials for Layout D OCR, supervised visual grounding and local model reasoning, plus a `--soak <minutes>` sustained trial that measures capture FPS, UIA, OCR, task dispatch/verification latency, memory, CPU and cancellation latency.
 
 ## Try general-purpose dynamic interaction
 
@@ -92,23 +101,26 @@ Install [Tesseract](https://tesseract-ocr.github.io/tessdoc/Installation.html) w
 
 Start Ollama with `$env:OLLAMA_NO_CLOUD="1"` and bind it to `127.0.0.1:11434`. Select **Ollama (local)** and enter the exact installed model name. The text planner sends instructions and structured UI metadata to that server. For a vision-capable model such as `qwen3-vl:4b-instruct`, enable **Send selected frame to local Ollama for description**, capture a fresh frame, and ask what is visible. The result is a read-only report. A valid region from the model can appear in gold in the preview in Guide or Copilot mode. OCR can be enabled independently.
 
+In v0.8 the selected model drives free-form planning in a `Supervised` dynamic session and visual grounding (`visually click …`). GroundPilot checks that the server reports cloud disabled and that the exact model is installed locally before each request. Small models are handled tolerantly: snake_case JSON, numeric values in text fields and bare expected-result strings are normalised, while action, target and permission validation stay strict.
+
 ### Portable build
 
 ```powershell
 .\scripts\publish.ps1
 ```
 
-Run `dist\GroundPilot-0.7.0-preview.1\GroundPilot.exe`. This is a framework-dependent Windows x64 portable folder; install the .NET 8 Desktop Runtime on the destination computer. Copy the whole folder rather than the EXE alone.
+Run `dist\GroundPilot-0.8.0-preview.1\GroundPilot.exe`. This is a framework-dependent Windows x64 portable folder; install the .NET 8 Desktop Runtime on the destination computer. Copy the whole folder rather than the EXE alone. The script checks every required file and writes a verified `SHA256SUMS.txt`. Add `-WithVoice` to bundle the offline speech pack.
 
 ## What the foundation preview implements
 
 - Continuous selected-window capture, bounded frame buffering, change detection, optional OCR, and combined visual and accessibility observations.
-- Built-in restricted text planner, loopback Ollama text planning, and optional read-only local vision.
-- Observe, Guide and Copilot; one structured proposal at a time, confirmation, re-observation and independent permission checks.
+- Built-in restricted text planner, loopback Ollama dynamic planning (one validated action per step), optional read-only local vision, unified perception and adaptive routing with clarification fallback.
+- Observe, Guide and Copilot; one structured proposal at a time, visible approval, re-observation and independent permission checks in the broker and in an isolated worker.
+- Supervised visual grounding for custom-drawn controls: overlay, fresh-frame check, approval, hit-tested click and independent UIA verification.
 - Semantic activation/text replacement and hit-tested mouse fallback, guidance outline, in-memory activity, isolated UI Automation workers and temporary input hooks.
-- A test window and dependency-free automated core checks.
+- A disposable multi-layout test fixture (Layouts A–D) and dependency-free automated core checks (283 checks).
 
-See the [v0.4 acceptance report](docs/acceptance-v0.4.md) and [test procedure](docs/TESTING.md) for measured results and remaining release gates.
+See the [v0.8 acceptance report](docs/acceptance-v0.8.md), [v0.7 acceptance report](docs/acceptance-v0.7.md) and [test procedure](docs/TESTING.md) for measured results and remaining release gates.
 
 ## Development
 

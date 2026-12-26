@@ -25,7 +25,7 @@ public sealed record TextObservation(FrameInfo Source, IReadOnlyList<RecognizedT
 public sealed record VisualChange(string Kind, PixelRegion? Region = null, double Fraction = 0);
 public sealed record PerceptionObservation(Observation Accessibility, FrameInfo Frame,
     TextObservation? Text, VisualChange Change, VisionObservation? Vision = null);
-public sealed record VisionObservation(string Description, PixelRegion? WindowRegion);
+public sealed record VisionObservation(string Description, PixelRegion? WindowRegion, double? Confidence = null);
 
 public static class OcrTsv
 {

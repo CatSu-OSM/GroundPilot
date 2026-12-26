@@ -95,3 +95,19 @@ For interactive multi-layout testing on an unlocked desktop:
 After the voice setup above, run `& $trial --compare` for paired first and repeated CLI and native decodes. The same synthetic clip is used in both modes. Check the fallback flag. Set `$env:GP_TEST_EDITS='1'` and run `& $trial --apps Notepad` for six paired observations and a real disposable multi-edit with programmatic approval. With offline qwen3-vl:4b-instruct running, add `$env:GP_TEST_MODEL='1'` to test a follow-up generated edit. Close the disposable tabs afterward.
 
 Run `./scripts/vision-benchmark.ps1` with local offline Ollama and the installed model. Use a fresh server for a cold load. The script draws its own fixture. Repeated images can hit the cache. Record each result and load time separately. See the [v0.6 report](acceptance-v0.6.md).
+
+## Multimodal adaptive trials (v0.8)
+
+Core checks: `dotnet run --project tests/GroundPilot.Tests.csproj -c Release` must pass 283 checks (includes the original 191 plus unified perception, routing, tracker, visual grounding and tolerant parsing checks).
+
+Live dynamic trials need an idle, unlocked desktop and the built fixture. Build with `dotnet build apps/test-fixture/GroundPilot.TestFixture.csproj -c Release`, `dotnet build desktop-tests/Live.csproj -c Release`, then run from the checkout:
+
+```powershell
+.\desktop-tests\bin\Release\net8.0-windows\GroundPilot.exe --dynamic
+```
+
+Optional `GP_TEST_ONLY=layouts|charmap|calculator|ocr|visual|model` runs one group. The `visual` and `model` groups need local Ollama started with `$env:OLLAMA_NO_CLOUD="1"`, `OLLAMA_HOST=127.0.0.1:11434` and the installed `qwen3-vl:4b-instruct` model. The trials launch the fixture themselves, grant temporary test sessions and approve programmatically. Stay idle while they run. Expect: Layouts A/B/C 4/4 verified each; Character Map toggles Advanced view off then on (20 -> 33 controls); Calculator focus 3/3; Layout D OCR reads painted `Canvas code 7391` that UIA does not see; visual grounding locates, approves, clicks and verifies the painted `Canvas Preview Button` (`Canvas state: Clicked 1`); model reasoning plans four verified actions from a natural-language objective and ends with the independent label `Applied: Alice | Sync=On | Vol=65`, then proves a missing model fails cleanly. See [v0.8 acceptance](acceptance-v0.8.md) for measured values.
+
+Sustained trial: `--soak 15` (minutes; 1-120) runs the animated Layout A fixture with production Windows Graphics Capture at a 10 fps cap, UIA inspection every 5 s, OCR every 20 s, a verified four-step dynamic task every 60 s, and a local model warm-up every 240 s. It ends with one `SOAK PASSED|FAILED key=value ...` summary line (capture FPS, readback, UIA/OCR/task/dispatch/verify latency, model warm-up, cancellation latency, host CPU and working set). Use 30/60 minutes for longer runs; record the machine, model and Ollama state.
+
+Synthetic voice regression (no microphone): after `install-voice.ps1` or with a prepared voice folder, set `$env:GROUNDPILOT_VOICE` to the absolute folder that contains `Release\whisper-cli.exe`, `whisper.dll` and the models, then run `--voice`, `--compare`, `--spoken Notepad` and `--spoken Calculator` from `desktop-tests\bin\Release\net8.0-windows`. The spoken trials use SAPI synthetic speech, grant temporary permissions and press panel buttons programmatically. Real human speech and human approval through the floating panel still require a person: launch GroundPilot, open **Calculator**, grant capture, select a local model, hold **Hold to talk**, say `Calculate twelve plus seven`, check **Final** and the proposal, then click **Approve** on the panel and confirm `Verified 19`. Record the device, transcript and result.

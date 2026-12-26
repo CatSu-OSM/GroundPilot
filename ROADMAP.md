@@ -1,6 +1,6 @@
 # Roadmap
 
-The blueprint remains the source of truth for the full MVP. The current development build is 0.7.0-preview.2.
+The blueprint remains the source of truth for the full MVP. The current development build is 0.8.0-preview.1.
 
 | Milestone | Status |
 |---|---|
@@ -24,4 +24,8 @@ Next validate human speech, feedback and hardware interruption, measure sustaine
 
 ## 0.7 preview
 
-Generalized application profiles, universal semantic UIA operations, dynamic planning and verification, multi-layout disposable test fixture, and voice-driven dynamic tasks. Interactive desktop, hardware interruption, human speech, local Ollama dynamic planning, and sustained endurance trials remain open release gates. See [v0.7 acceptance report](docs/acceptance-v0.7.md).
+Generalized application profiles, universal semantic UIA operations, dynamic planning and verification, multi-layout disposable test fixture, and voice-driven dynamic tasks. See [v0.7 acceptance report](docs/acceptance-v0.7.md).
+
+## 0.8 preview
+
+Unified multimodal perception, adaptive routing with route metrics, local Ollama dynamic planning with warm-up and fresh re-observation, safe supervised visual grounding for controls missing from UI Automation, and a sustained soak harness. Live gates closed in this preview: local model reasoning on a natural-language objective, OCR-assisted reading of painted canvas text, supervised visual grounding with verified state change, Character Map starting from Advanced view off, and a 15-minute sustained trial. Still open: real human speech and human approval through the floating panel, 30/60-minute endurance trials, GPU/VRAM telemetry, multi-monitor/mixed-DPI and protected-window matrices. See [v0.8 acceptance report](docs/acceptance-v0.8.md).

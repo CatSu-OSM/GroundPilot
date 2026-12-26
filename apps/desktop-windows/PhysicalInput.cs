@@ -94,6 +94,48 @@ internal static class PhysicalInput
         catch { Send(up); throw; }
     }
 
+    // Single approved left click for a validated visual target. Re-checks window identity,
+    // geometry, visibility, pointer path and human input before and after the move.
+    public static async Task ClickPointAsync(WindowChoice window, Observation state, Point point, uint stamp, CancellationToken ct)
+    {
+        void CheckPoint(bool requireStamp)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!Desktop.IsCurrent(window) || !Desktop.MatchesBounds(state))
+                throw new InvalidOperationException("Target window changed before visual dispatch.");
+            if (state.Bounds is not { } bounds || !new Rectangle(bounds.X, bounds.Y, bounds.Width, bounds.Height).Contains(point))
+                throw new InvalidOperationException("Visual target point is outside the window.");
+            if (!Desktop.Hit(window, point))
+                throw new InvalidOperationException("Visual target is obscured by another window.");
+            if (requireStamp)
+            {
+                if (Desktop.InputStamp != stamp)
+                    throw new InvalidOperationException("User input interrupted the visual dispatch.");
+                var held = new[] { 1, 2, 4, 16, 17, 18, 91, 92 }.Where(k => GetAsyncKeyState(k) < 0).ToArray();
+                if (held.Length > 0)
+                    throw new InvalidOperationException("Held keys or mouse buttons block visual dispatch.");
+            }
+        }
+        Desktop.RequireOrdinaryWindow(window);
+        CheckPoint(true);
+        var screen = SystemInformation.VirtualScreen;
+        if (!screen.Contains(point)) throw new InvalidOperationException("Outside virtual desktop.");
+        var move = Button(0xC001); // ABSOLUTE | VIRTUALDESK | MOVE
+        move.Data.Mouse.X = (int)(((point.X - screen.Left) + 0.5) * 65536 / screen.Width);
+        move.Data.Mouse.Y = (int)(((point.Y - screen.Top) + 0.5) * 65536 / screen.Height);
+        Send(move);
+        await Task.Delay(30, ct);
+        var actual = Cursor.Position;
+        if (Math.Abs(actual.X - point.X) > 1 || Math.Abs(actual.Y - point.Y) > 1)
+            throw new InvalidOperationException("Pointer position rejected.");
+        // Our own injected move updates the last-input time; the armed InputGuard token covers real human input.
+        CheckPoint(false);
+        var down = Button(2u);
+        var up = Button(4u);
+        try { Send([down, up]); }
+        catch { Send(up); throw; }
+    }
+
     public static async Task DispatchAsync(WindowChoice window, Observation state, Proposal action, uint stamp, CancellationToken ct)
     {
         var target = state.Targets.Single(t => t.Id == action.TargetId);
