@@ -12,14 +12,18 @@ internal sealed class CaptureIndicator : Form
     private readonly Button approve = new() { Text = "Approve", AutoSize = true, Visible = false };
     private readonly Button reject = new() { Text = "Decline", AutoSize = true, Visible = false };
     private TaskCompletionSource<bool>? pending;
-    public CaptureIndicator(string stopKey, Action stop, Action pause, Action expand, Action<string> submit, Action changed)
+    public VoiceBar Voice {get;}
+    private readonly Label app=new(){AutoSize=true,MaximumSize=new(330,0),UseMnemonic=false};
+    public CaptureIndicator(string stopKey, Action stop, Action pause, Action expand, Action<string> submit, Action changed, string application, IAudioCaptureProvider? audio=null)
     {
+        Voice=new VoiceBar(audio);
+        app.Text=application;
         Text = $"GroundPilot   ·   Stop {stopKey}";
         FormBorderStyle = FormBorderStyle.FixedToolWindow;
         ShowInTaskbar = false;
         TopMost = true;
         StartPosition = FormStartPosition.Manual;
-        ClientSize = new Size(355,210);
+        ClientSize = new Size(365,460);
         AutoScroll = true;
         var area = Screen.PrimaryScreen!.WorkingArea;
         Location = new Point(area.Right - 380, area.Top + 12);
@@ -30,9 +34,9 @@ internal sealed class CaptureIndicator : Form
             button.Click += (_,_) => action();
             return button;
         }
-        panel.Controls.AddRange([status, goal, instruction, run, feedback, approve, reject,
-            Command("Pause", pause), Command("Replan", () => submit(instruction.Text)), Command("Stop", stop), Command("Main", expand)]);
-        foreach (var control in new Control[] {status,goal,run,feedback,reject}) panel.SetFlowBreak(control,true);
+        panel.Controls.AddRange([Command("Stop", stop), Command("Pause", pause), Command("Main", expand), status, app, Voice, goal, instruction, run, feedback, approve, reject,
+            Command("Replan", () => submit(instruction.Text))]);
+        foreach (var control in new Control[] {status,app,Voice,goal,run,feedback,reject}) panel.SetFlowBreak(control,true);
         Controls.Add(panel);
         instruction.TextChanged += (_,_) => changed();
         run.Click += (_,_) => submit(instruction.Text);
@@ -47,6 +51,7 @@ internal sealed class CaptureIndicator : Form
     }
     public void UpdateStatus(bool active, Mode mode, OperatorState state)
     {
+        Voice.RefreshLevel();
         status.Text = $"{mode}  ·  {state}  ·  Capture {(active ? "on" : "paused")}";
         run.Enabled = state is OperatorState.Observing or OperatorState.Completed or OperatorState.Failed or OperatorState.Interrupted or OperatorState.Paused or OperatorState.Cancelled;
     }
@@ -56,10 +61,11 @@ internal sealed class CaptureIndicator : Form
     }
     public async Task<bool> ConfirmAsync(string details, CancellationToken token)
     {
+        Voice.Say("Review the action on screen.");
         pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
         run.Enabled = false;
         feedback.Text = details;
-        ClientSize = new Size(355,Math.Min(Screen.FromControl(this).WorkingArea.Height-60,270+feedback.PreferredHeight));
+        ClientSize = new Size(365,Math.Min(Screen.FromControl(this).WorkingArea.Height-60,500+feedback.PreferredHeight));
         approve.Visible = reject.Visible = true;
         try { return await pending.Task.WaitAsync(TimeSpan.FromSeconds(25), token); }
         finally
@@ -70,7 +76,7 @@ internal sealed class CaptureIndicator : Form
                 approve.Visible = reject.Visible = false;
                 instruction.Enabled = true;
                 feedback.Text = "";
-                ClientSize = new Size(355,210);
+                ClientSize = new Size(365,460);
             }
         }
     }

@@ -40,9 +40,9 @@ internal static class Live
             Inference().GetAwaiter().GetResult();
             return;
         }
-        if (args is ["--apps", var profile])
+        if (args is ["--apps" or "--spoken", var profile])
         {
-            using var form = new PilotForm();
+            using var form = args[0]=="--spoken" ? new PilotForm(new SyntheticInput()) : new PilotForm();
             form.Shown += async (_,_) =>
             {
                 try { await form.RealTrial(Enum.Parse<AppKind>(profile)); }
@@ -167,6 +167,7 @@ internal sealed partial class PilotForm
         }
         Console.WriteLine(history.Text);
         Require(edit.Text == "Panel trial" && demo.Controls.OfType<CheckBox>().Single().Checked, "Sequence failed.");
+        if(Environment.GetEnvironmentVariable("GP_TEST_STOP_ONLY")!="1")
         foreach(string command in new[]{"type abc","press ctrl+a","press backspace","press tab","click Toggle status","slider 45 Level","move Practice pad","tap Practice pad","double Practice pad","right Practice pad","scroll down Practice pad","scroll right Practice pad","drag Practice pad","press alt+p"})
         {
             if(command.StartsWith("press"))edit.Focus();
@@ -186,6 +187,7 @@ internal sealed partial class PilotForm
         }
         demo.MainMenuStrip!.Items.OfType<ToolStripMenuItem>().Single().HideDropDown();
         edit.Focus();
+        await Task.Delay(400);
         var pad=demo.Controls.OfType<PracticePad>().Single();
         var interfere = true;
         var timerWatch=new Stopwatch();

@@ -1,5 +1,5 @@
 name: Windows foundation CI
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 jobs:
   build:
     runs-on: windows-latest
@@ -12,8 +12,8 @@ jobs:
       - run: dotnet run --project tests/GroundPilot.Tests.csproj -c Release
       - run: dotnet build desktop-tests/Live.csproj -c Release
       - shell: pwsh
-        run: ./scripts/publish.ps1
+        run: ./scripts/publish.ps1 -WithVoice:($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch')
       - uses: actions/upload-artifact@v6
         with:
-          name: GroundPilot-0.4.0-preview.1-win-x64
-          path: dist/GroundPilot-0.4.0-preview.1
+          name: GroundPilot-0.5.0-preview.1-win-x64
+          path: dist/GroundPilot-0.5.0-preview.1

@@ -83,7 +83,7 @@ internal sealed partial class PilotForm
         Desktop.RestoreFocus(target);
     }
 
-    private async Task RunGoal(WindowChoice window,string objective,CancellationToken token)
+    private async Task RunGoal(WindowChoice window,string objective,CancellationToken token,bool spoken)
     {
         if(grant is not { } scope || scope.Until<=DateTimeOffset.UtcNow || indicator is not { } panel)
             throw new UnauthorizedAccessException("Open an application profile and grant access first.");
@@ -91,7 +91,7 @@ internal sealed partial class PilotForm
         TaskPlan plan;
         string route="Built-in";
         try { plan=GoalPlanner.Build(objective,scope,DateTimeOffset.UtcNow); }
-        catch(FormatException) when(provider.SelectedIndex==1)
+        catch(FormatException) when(!spoken && provider.SelectedIndex==1)
         {
             route="Local translation";
             string translated=await new OllamaPlanner(model.Text.Trim()).TranslateAsync(scope.App,objective,token);

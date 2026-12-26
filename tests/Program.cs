@@ -162,13 +162,15 @@ Equal("Sample.txt",GoalPlanner.Build(Say("Find Sample.txt.").Text,files,now).Out
 var vad=new SpeechSegments();
 var silence=new short[320];
 var voiced=Enumerable.Repeat((short)3000,320).ToArray();
-for(int i=0;i<100;i++)vad.Add(silence);
+for(int i=0;i<100000;i++)vad.Add(silence);
 Equal(false,vad.Active);
 for(int i=0;i<20;i++)vad.Add(voiced);
 Equal(true,vad.Active);
 Equal(true,vad.Snapshot()!=null);
 for(int i=0;i<28;i++)vad.Add(silence);
 Equal(true,vad.Add(silence)!=null);
+Equal(false,vad.Active);
+for(int i=0;i<600;i++) if(vad.Add(voiced)!=null) throw new Exception("Overlong utterance accepted.");
 Equal(false,vad.Active);
 var microphone=new TestInput();
 var delayed=new DelayedSpeech();

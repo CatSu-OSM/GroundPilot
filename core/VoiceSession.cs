@@ -151,6 +151,15 @@ public sealed class VoiceSession(IAudioCaptureProvider capture, ISpeechRecogniti
             }
         });
     }
+    public void Discard()
+    {
+        lock(sync)
+        {
+            utterance++;
+            decode?.Cancel();
+            ResetSegment();
+        }
+    }
     public void Release()
     {
         lock(sync) { release=true; input?.Cancel(); }

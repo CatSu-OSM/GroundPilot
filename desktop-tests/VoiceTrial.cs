@@ -26,17 +26,67 @@ internal static class VoiceTrial
     public static async Task Benchmark()
     {
         Console.WriteLine($"Inputs {new WindowsMicrophone().Devices().Count-1} · voices {new WindowsSpeech().Voices().Length}");
+        var queued=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var speech=new WindowsSpeech(()=>queued.TrySetResult());
+        var voice=speech.Voices().First();
+        using var stop=new CancellationTokenSource();
+        var clock=Stopwatch.StartNew();
+        var speaking=speech.SpeakAsync("Ground Pilot is ready. This is a local speech interruption test.",voice,0,40,stop.Token);
+        await queued.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Console.WriteLine($"Speech submitted {clock.Elapsed.TotalMilliseconds:F1} ms");
+        await Task.Delay(600);
+        clock.Restart();
+        stop.Cancel();
+        try { await speaking; throw new Exception("Expected speech cancellation."); }
+        catch(OperationCanceledException) { Console.WriteLine($"Purge returned {clock.Elapsed.TotalMilliseconds:F1} ms"); }
+
         var recognizer=new WhisperRecognition();
+        var source=new SyntheticInput { Samples=Render("Please help me understand what is visible on this computer screen right now.") };
+        var complete=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int parts=0;
+        using var session=new VoiceSession(source,recognizer,a=>a(),t=>{
+            Console.WriteLine($"{source.Timer.ElapsedMilliseconds} ms final={t.Final} {t.Text}");
+            if(t.Final) complete.TrySetResult(); else parts++;
+        },Console.WriteLine,()=>{});
+        session.Start(source.Devices()[0],"en",false);
+        await complete.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        if(parts==0) throw new Exception("Missing partial");
+        using var host=Process.GetCurrentProcess();
+        var cpu=host.TotalProcessorTime;
+        var measure=Stopwatch.StartNew();
+        long peak=0;
+        var workers=new Dictionary<int,TimeSpan>();
         foreach(string text in new[]{"Calculate twelve plus seven","Write hello in Notepad","Type hello in Notepad","What can you see?","Stop","Pause","Read the screen","Find sample dot T X T"})
         {
             var samples=Render(text);
             var timer=Stopwatch.StartNew();
-            var transcript=await recognizer.RecognizeAsync(samples,"en",true,default);
+            var work=recognizer.RecognizeAsync(samples,"en",true,default);
+            while(!work.IsCompleted)
+            {
+                host.Refresh();
+                long ram=host.WorkingSet64;
+                foreach(var worker in Process.GetProcessesByName("whisper-cli"))
+                using(worker)
+                {
+                    try
+                    {
+                        if(worker.MainModule?.FileName!=Path.Combine(WhisperRecognition.Assets,"Release","whisper-cli.exe")) continue;
+                        ram+=worker.WorkingSet64;
+                        workers[worker.Id]=worker.TotalProcessorTime;
+                    }
+                    catch(InvalidOperationException) { }
+                    catch(System.ComponentModel.Win32Exception) { }
+                }
+                peak=Math.Max(peak,ram);
+                await Task.WhenAny(work,Task.Delay(30));
+            }
+            var transcript=await work;
             double recognition=timer.Elapsed.TotalMilliseconds;
             timer.Restart();
             var intent=VoiceCommands.Parse(transcript);
             Console.WriteLine($"{text} => {transcript.Text} ({intent}) audio {samples.Length/16} ms, decode {recognition:F1} ms parse {timer.Elapsed.TotalMilliseconds:F3} ms");
         }
+        Console.WriteLine($"Host + {workers.Count} decoders peak {peak/1048576} MiB, host {(host.TotalProcessorTime-cpu).TotalSeconds:F2} CPU s, workers {workers.Values.Sum(t=>t.TotalSeconds):F2} CPU s over {measure.Elapsed.TotalSeconds:F2} s");
     }
 
     public static void Mic()

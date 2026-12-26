@@ -20,6 +20,7 @@ internal sealed partial class PilotForm
         var panel=indicator!;
         for (int i=0;i<100 && observation==null;i++) await Task.Delay(150);
         Require(observation!=null,"No accessible target.");
+        if(voiceInput is SyntheticInput audio) { await SpokenTrial(app,panel,audio); return; }
         var controls2=panel.Controls[0].Controls.OfType<Button>();
         Button Find(string text)=>controls2.Single(b=>b.Text==text);
         panel.Activate();
@@ -45,7 +46,7 @@ internal sealed partial class PilotForm
     public async Task RealTrial(AppKind app)
     {
         await Task.Delay(300);
-        if (Environment.GetEnvironmentVariable("GP_TEST_PANEL")=="1")
+        if (voiceInput!=null || Environment.GetEnvironmentVariable("GP_TEST_PANEL")=="1")
         {
             await PanelTrial(app);
             return;

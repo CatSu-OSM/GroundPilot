@@ -73,7 +73,7 @@ internal sealed class WhisperRecognition : ISpeechRecognitionProvider
     }
 }
 
-internal sealed class WindowsSpeech : ITextToSpeechProvider
+internal sealed class WindowsSpeech(Action? queued=null) : ITextToSpeechProvider
 {
     internal static dynamic Create(string id)=>Activator.CreateInstance(Type.GetTypeFromProgID(id,true)!)!;
     public string[] Voices()
@@ -103,6 +103,7 @@ internal sealed class WindowsSpeech : ITextToSpeechProvider
             engine.Volume=Math.Clamp(volume,0,100);
             token.ThrowIfCancellationRequested();
             engine.Speak(text,17); // Async, plain text only. No SSML.
+            queued?.Invoke();
             while(!engine.WaitUntilDone(15)) token.ThrowIfCancellationRequested();
         }
         finally
