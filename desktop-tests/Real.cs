@@ -62,6 +62,22 @@ internal sealed partial class PilotForm
             AppKind.Explorer=>"Find Sample.txt, sort by size and show list view",
             _=>"Calculate 12 + 7"
         };
+        bool adaptive=Environment.GetEnvironmentVariable("GP_TEST_EDITS")=="1" && app==AppKind.Notepad;
+        if(adaptive)
+        {
+            goal="Write \"blue teh kite\" then replace \"teh\" with \"the\" then replace \"blue\" with \"green\"";
+            using var reader=new TaskReader();
+            var command=new TaskCommand(GoalPlanner.Build(goal,grant,DateTimeOffset.UtcNow),0);
+            for(int i=0;i<6;i++)
+            {
+                var watch=System.Diagnostics.Stopwatch.StartNew();
+                await AutomationWorker.CallAsync(new(window,Command:command),default);
+                double once=watch.Elapsed.TotalMilliseconds;
+                watch.Restart();
+                await reader.Read(window,command,default);
+                Console.WriteLine($"Read {i} one-shot {once:F1} resident {watch.Elapsed.TotalMilliseconds:F1}");
+            }
+        }
         var timer=System.Diagnostics.Stopwatch.StartNew();
         var plan=GoalPlanner.Build(goal,grant,DateTimeOffset.UtcNow);
         Console.WriteLine($"Plan {timer.Elapsed.TotalMilliseconds:F1} ms");
@@ -83,6 +99,20 @@ internal sealed partial class PilotForm
                 }
             },default);
         Require(!interrupt && run.Complete,"Incomplete or interruption missed.");
+        if(adaptive && Environment.GetEnvironmentVariable("GP_TEST_MODEL")=="1")
+        {
+            var read=await AutomationWorker.CallAsync(new(window,Command:new(plan,0)),default);
+            var source=read.Evidence!.State;
+            timer.Restart();
+            string proposed=await new OllamaPlanner("qwen3-vl:4b-instruct").SuggestEdits(
+                "Change green to red and change kite to balloon. Keep everything else.",source,read.Snapshot!,grant,[],[run.Results.Last().Outcome],default);
+            Console.WriteLine($"Proposed {proposed} in {timer.ElapsedMilliseconds} ms");
+            var follow=GoalPlanner.Build(proposed,grant,DateTimeOffset.UtcNow,source);
+            Require(follow.Outcome=="red the balloon","Unexpected objective");
+            var revised=await new TaskEngine().Run(window,grant,follow,(_,_)=>Task.FromResult(true),
+                ()=>Desktop.IsCurrent(window),(_,message)=>Console.WriteLine(message),default);
+            Require(revised.Complete,"Adaptive plan failed.");
+        }
         }
         catch(OperationCanceledException) when(injected && interrupted)
         {

@@ -28,7 +28,7 @@ internal sealed partial class PilotForm : Form
     private readonly List<string> events=[];
     public PilotForm()
     {
-        Text="GroundPilot 0.5 preview"; Size=new(1140,820); MinimumSize=new(900,620);
+        Text="GroundPilot 0.6 preview"; Size=new(1140,820); MinimumSize=new(900,620);
         Font=new Font("Segoe UI",10); BackColor=Color.FromArgb(239,243,248);
         var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(16),ColumnCount=2,RowCount=1};
         layout.ColumnStyles.Add(new(SizeType.Percent,38)); layout.ColumnStyles.Add(new(SizeType.Percent,62));
@@ -204,7 +204,12 @@ internal sealed partial class PilotForm : Form
         try{
             if(selectedMode is Mode.Copilot or Mode.Supervised && !hotkey)throw new InvalidOperationException("Emergency hotkey registration failed.");
             if(string.IsNullOrWhiteSpace(task.Text))throw new InvalidOperationException("Enter an instruction.");
-            if (!spoken && visionEnabled.Checked)
+            if(task.Text.Trim().Equals("capabilities",StringComparison.OrdinalIgnoreCase))
+            {
+                Log("Report: "+Adaptive.Capabilities(original,grant,DateTimeOffset.UtcNow));
+                return;
+            }
+            if (!spoken && visionEnabled.Checked && !task.Text.Trim().Equals("read screen",StringComparison.OrdinalIgnoreCase))
             {
                 await DescribeFrameAsync(original, ct);
                 return;
@@ -234,7 +239,9 @@ internal sealed partial class PilotForm : Form
             phase = OperatorState.Planning;
             ct.ThrowIfCancellationRequested();
             Log("Planning one step…");
-            var proposal=await planner.PlanAsync(step,original,events.TakeLast(6).ToArray(),ct);
+            var exact=step.StartsWith("highlight ",StringComparison.OrdinalIgnoreCase)
+                ? Adaptive.Ground(original,step[10..].Trim(),DateTimeOffset.UtcNow):null;
+            var proposal=exact!=null ? new Proposal("highlight",exact.Id) : await planner.PlanAsync(step,original,events.TakeLast(6).ToArray(),ct);
             ct.ThrowIfCancellationRequested();
             var preliminary=new PermissionBroker().Check(selectedMode,original,original,proposal,true,original.At);
             if(!preliminary.Allowed)throw new InvalidOperationException(preliminary.Reason);

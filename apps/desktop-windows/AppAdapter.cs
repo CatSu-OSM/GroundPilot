@@ -72,7 +72,9 @@ internal static class AppAdapter
                 var element=elements[document.Id];
                 if (element.Current.ProcessId!=scope.Owner || !document.Enabled) throw new UnauthorizedAccessException();
                 var text=(TextPattern)element.GetCurrentPattern(TextPattern.Pattern);
-                string value=text.DocumentRange.GetText(128).TrimEnd('\r','\n');
+                string raw=text.DocumentRange.GetText(128);
+                if(raw.Length>=128)throw new InvalidOperationException("Document exceeds the safe read limit.");
+                string value=raw.TrimEnd('\r','\n');
                 bool selected=value.Length>0 && text.GetSelection().Any(r=>r.GetText(128).TrimEnd('\r','\n')==value);
                 bool menu=current.Targets.Any(t=>t.Kind=="Menu") || Desktop.ForegroundContext(request.Window,true)!=null;
                 var editMenu=current.Targets.SingleOrDefault(t=>t.Kind=="MenuItem" && t.AutomationId=="Edit");

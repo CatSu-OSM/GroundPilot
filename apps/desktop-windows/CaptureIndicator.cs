@@ -5,6 +5,8 @@ namespace GroundPilot.Windows;
 internal sealed class CaptureIndicator : Form
 {
     private readonly Label status = new() { AutoSize = true, ForeColor = Color.DarkGreen };
+    private readonly Label activity=new(){AutoSize=true,ForeColor=Color.DarkSlateGray};
+    public void Activity(string value)=>activity.Text=value;
     private readonly Label goal = new() { AutoSize=true,MaximumSize=new(330,0),UseMnemonic=false };
     private readonly Label feedback = new() { AutoSize = true, MaximumSize = new(330,0), UseMnemonic = false };
     private readonly TextBox instruction = new() { Width = 240, AccessibleName = "Quick instruction", PlaceholderText = "Enter one instruction" };
@@ -34,9 +36,9 @@ internal sealed class CaptureIndicator : Form
             button.Click += (_,_) => action();
             return button;
         }
-        panel.Controls.AddRange([Command("Stop", stop), Command("Pause", pause), Command("Main", expand), status, app, Voice, goal, instruction, run, feedback, approve, reject,
+        panel.Controls.AddRange([Command("Stop", stop), Command("Pause", pause), Command("Main", expand), status, app, activity, Voice, goal, instruction, run, feedback, approve, reject,
             Command("Replan", () => submit(instruction.Text))]);
-        foreach (var control in new Control[] {status,app,Voice,goal,run,feedback,reject}) panel.SetFlowBreak(control,true);
+        foreach (var control in new Control[] {status,app,activity,Voice,goal,run,feedback,reject}) panel.SetFlowBreak(control,true);
         Controls.Add(panel);
         instruction.TextChanged += (_,_) => changed();
         run.Click += (_,_) => submit(instruction.Text);

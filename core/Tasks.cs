@@ -30,7 +30,7 @@ public record TaskStep(Operation Op, string Argument, string Before, string Expe
         Operation.SelectFile => "ListItem", Operation.CloseMenu => "Menu", _ => "Document" };
 }
 public record TaskPlan(Guid Id, string Objective, AppGrant Scope, TaskStep[] Steps, string Outcome,
-    DateTimeOffset Deadline, int Retries = 2, int Version = 1);
+    DateTimeOffset Deadline, int Retries = 2, int Version = 1, string? Source = null);
 public record StepApproval(Guid TaskId, Guid Session, int Index, TaskStep Step, DateTimeOffset Until, bool WholeTask);
 public record StepResult(int Index, string Outcome, double DispatchMs, double VerificationMs);
 public sealed class TaskRun(TaskPlan plan, CancellationToken token)
@@ -49,7 +49,7 @@ public static class GoalPlanner
 {
     public const string Draft = "Hello from GroundPliot.";
     public const string Corrected = "Hello from GroundPilot.";
-    public static TaskPlan Build(string objective, AppGrant grant, DateTimeOffset now)
+    public static TaskPlan Build(string objective, AppGrant grant, DateTimeOffset now,string? source=null)
     {
         string goal = objective.Trim();
         if (goal.Length is 0 or > 240 || goal.Any(char.IsControl)) throw new FormatException("Use a short single-line objective.");
@@ -84,6 +84,11 @@ public static class GoalPlanner
                 Add(Operation.Calculate,"equalButton",display,answer.ToString());
                 break;
             case AppKind.Notepad:
+                if(source!=null || goal.StartsWith("replace ",StringComparison.OrdinalIgnoreCase) || Has("then replace"))
+                {
+                    steps.AddRange(Adaptive.Compose(goal,source??""));
+                    break;
+                }
                 if (!Has("write|draft|type|compose|create")) throw new FormatException("Try write a short test message, correct spelling and save.");
                 var quoted = Regex.Match(goal, "\"([^\"\\r\\n]{1,100})\"");
                 string final = quoted.Success ? quoted.Groups[1].Value : Corrected;
@@ -119,7 +124,7 @@ public static class GoalPlanner
         }
         if (steps.Count > grant.MaxActions || steps.Any(s => !grant.Allows(s.Op)))
             throw new UnauthorizedAccessException("Review application permissions and task limits.");
-        return new(Guid.NewGuid(),goal,grant,steps.ToArray(),steps[^1].Expected,now.AddSeconds(grant.Seconds));
+        return new(Guid.NewGuid(),goal,grant,steps.ToArray(),steps[^1].Expected,now.AddSeconds(grant.Seconds),Source:source);
     }
 }
 
@@ -143,7 +148,7 @@ public sealed partial class PermissionBroker
             return new(false,"Target or observation changed.");
         try
         {
-            var canonical = GoalPlanner.Build(plan.Objective,live,now);
+            var canonical = GoalPlanner.Build(plan.Objective,live,now,plan.Source);
             if (!canonical.Steps.SequenceEqual(plan.Steps) || canonical.Outcome != plan.Outcome)
                 return new(false,"Proposed steps differ from the authorized workflow.");
         }

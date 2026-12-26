@@ -5,6 +5,14 @@ namespace GroundPilot.Windows;
 
 internal sealed class TaskEngine
 {
+    private static string Describe(TaskStep step)=>step.Op switch {
+        Operation.Calculate=>step.Argument switch {
+            "clearButton"=>"Clear calculator display", "equalButton"=>"Show result",
+            "plusButton"=>"Add", "minusButton"=>"Subtract", "multiplyButton"=>"Multiply",
+            _=>"Enter "+step.Argument.Replace("num","").Replace("Button","") },
+        Operation.SelectText=>"Select all text in the disposable note",
+        Operation.Write=>"Set note to “"+step.Argument+"”",
+        _=>step.Op+" "+step.Argument };
     private static bool Verified(TaskStep step,Evidence e) => step.Op switch
     {
         Operation.SelectText => e.Selected && e.State==step.Expected,
@@ -28,6 +36,7 @@ internal sealed class TaskEngine
         deadline.CancelAfter(remaining);
         var run=new TaskRun(plan,deadline.Token);
         var clock=Stopwatch.StartNew();
+        using var reader=new TaskReader();
         int approvals=0;
         InputGuard? guard=null;
         CancellationTokenSource? linked=null;
@@ -45,11 +54,11 @@ internal sealed class TaskEngine
                     guard?.Dispose();
                     linked=null; guard=null;
                     string summary=batch ? string.Join(" → ",plan.Steps.Where(s=>s.Op!=Operation.SaveCopy)
-                        .Select(s=>s.Op is Operation.Write or Operation.Calculate ? s.Argument : s.Op+" "+s.Argument)) :
+                        .Select(s=>Describe(s))) :
                         step.Op==Operation.SaveCopy ? $"Create {Path.Combine(scope.Folder,"Result.txt")}\n{step.Expected}" :
-                        $"{step.Risk} · {step.Argument}";
+                        Describe(step);
                     update(OperatorState.AwaitingApproval,progress);
-                    if (!await approve($"{progress}\n{plan.Objective}\n{summary}",deadline.Token))
+                    if (!await approve($"{progress}\n{plan.Objective}\n{summary}\nExpected · {(batch?plan.Outcome:step.Expected)}",deadline.Token))
                         throw new OperationCanceledException("Declined.");
                     approvals++;
                     deadline.Token.ThrowIfCancellationRequested();
@@ -68,7 +77,7 @@ internal sealed class TaskEngine
                 {
                     while(true)
                     {
-                        try { return await AutomationWorker.CallAsync(new(w,Command:command),token); }
+                        try { return await reader.Read(w,command,token); }
                         catch(Exception error) when ((error is TimeoutException or IOException) && run.RetryRead(DateTimeOffset.UtcNow))
                         {
                             update(OperatorState.Replanning,"Retrying read only.");

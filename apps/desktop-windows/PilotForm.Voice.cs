@@ -26,6 +26,7 @@ internal sealed partial class PilotForm
             Correct(); // preparation only, never dispatch a partial hypothesis
         };
         audio.Partial+=text=>{
+            nextInspection=default;
             // A hint about the existing scope only. No planning or permission changes.
             AppKind? expected=text.TrimStart().ToLowerInvariant() switch {
                 string t when t.StartsWith("calculate ")=>AppKind.Calculator,

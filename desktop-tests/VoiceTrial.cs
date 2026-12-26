@@ -89,6 +89,22 @@ internal static class VoiceTrial
         Console.WriteLine($"Host + {workers.Count} decoders peak {peak/1048576} MiB, host {(host.TotalProcessorTime-cpu).TotalSeconds:F2} CPU s, workers {workers.Values.Sum(t=>t.TotalSeconds):F2} CPU s over {measure.Elapsed.TotalSeconds:F2} s");
     }
 
+    public static async Task Compare()
+    {
+        Environment.SetEnvironmentVariable("GROUNDPILOT_RESIDENT","1");
+        var pcm=Render("Calculate twelve plus seven");
+        using var resident=new ResidentSpeech();
+        ISpeechRecognitionProvider[] providers=[new WhisperRecognition(),resident];
+        foreach(bool final in new[]{false,true})
+        for(int i=0;i<6;i++)
+        foreach(var provider in providers)
+        {
+            var timer=Stopwatch.StartNew();
+            var result=await provider.RecognizeAsync(pcm,"en",final,default);
+            Console.WriteLine($"{provider.GetType().Name} {final} {i} {timer.ElapsedMilliseconds} {result.Text} fallback={resident.FellBack}");
+            if(resident.FellBack)throw new Exception("Fallback");
+        }
+    }
     public static void Mic()
     {
         using var dialog=new Form{Text="GroundPilot · 10 second microphone test",Width=515,Height=185,TopMost=true,StartPosition=FormStartPosition.CenterScreen};

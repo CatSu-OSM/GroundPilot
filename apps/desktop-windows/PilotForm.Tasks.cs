@@ -90,7 +90,30 @@ internal sealed partial class PilotForm
         var timer=Stopwatch.StartNew();
         TaskPlan plan;
         string route="Built-in";
-        try { plan=GoalPlanner.Build(objective,scope,DateTimeOffset.UtcNow); }
+        if(scope.App==AppKind.Notepad && (objective.TrimStart().StartsWith("replace ",StringComparison.OrdinalIgnoreCase) ||
+            objective.StartsWith("adapt ",StringComparison.OrdinalIgnoreCase)))
+        {
+            bool modelEdit=objective.StartsWith("adapt ",StringComparison.OrdinalIgnoreCase);
+            if(!scope.Edit || modelEdit && (spoken || provider.SelectedIndex!=1))
+                throw new UnauthorizedAccessException("Enable editing and select local Ollama for adaptive requests.");
+            if(Desktop.Foreground==panel.Handle.ToInt64() || Desktop.Foreground==Handle.ToInt64())Desktop.RestoreFocus(window);
+            var probe=GoalPlanner.Build("Write a test message",scope,DateTimeOffset.UtcNow);
+            Task<WorkerReply> ReadNote()=>AutomationWorker.CallAsync(new(window,Command:new(probe,0)),token);
+            var initial=await ReadNote();
+            string source=initial.Evidence!.State;
+            if(modelEdit)
+            {
+                var stamp=revision;
+                objective=await new OllamaPlanner(model.Text.Trim()).SuggestEdits(objective,source,initial.Snapshot!,scope,
+                    screenText?.Regions.Take(12).Select(r=>r.Text).ToArray()??[],events.Where(x=>x.Contains("verified")).TakeLast(3).ToArray(),token);
+                var fresh=await ReadNote();
+                if(stamp!=revision || fresh.Evidence!=initial.Evidence || fresh.Snapshot!.Title!=initial.Snapshot!.Title)
+                    throw new InvalidOperationException("Note changed. Review and replan.");
+            }
+            route=modelEdit?"Local model edits":"Observed text edits";
+            plan=GoalPlanner.Build(objective,scope,DateTimeOffset.UtcNow,source) with {Deadline=probe.Deadline};
+        }
+        else try { plan=GoalPlanner.Build(objective,scope,DateTimeOffset.UtcNow); }
         catch(FormatException) when(!spoken && provider.SelectedIndex==1)
         {
             route="Local translation";

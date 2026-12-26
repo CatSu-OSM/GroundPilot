@@ -106,6 +106,7 @@ internal sealed partial class PilotForm
             Log("Approval cancelled because another window took focus.");
             return;
         }
+        indicator?.Activity(visionRequest!=null?"Describing frame…":ocrRequest!=null?"Reading text…":reading?"Inspecting controls…":$"{observation?.Targets.Length??0} controls · {screenText?.Regions.Count??0} OCR regions");
         indicator?.UpdateStatus(foreground, SelectedMode, phase);
         var sample = active.Take();
         if (sample is not null)
@@ -255,6 +256,7 @@ internal sealed partial class PilotForm
             byte[] bytes = await Task.Run(() => EncodeVisionImage(image, request.Token), request.Token);
             var result = await new OllamaPlanner(modelName).DescribeAsync(instruction, observationForModel, bytes, request.Token);
             request.Token.ThrowIfCancellationRequested();
+            if(revision!=sourceRevision || frame?.Session!=info.Session)throw new InvalidOperationException("Frame changed. Refresh the description.");
             Log($"Vision report ({watch.Elapsed.TotalMilliseconds:F0} ms): {result.Description}");
             if (revision == sourceRevision && frame?.Session == info.Session && SelectedMode != Mode.Observe)
             {
