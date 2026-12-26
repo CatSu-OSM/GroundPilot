@@ -203,7 +203,7 @@ internal sealed partial class PilotForm
         if (dynamicSession is not { } active || active.ExpiresAt <= DateTimeOffset.UtcNow || indicator is not { } panel)
             throw new UnauthorizedAccessException("Authorize a window profile first.");
 
-        OllamaDynamicPlanner? modelPlanner = !spoken && provider.SelectedIndex == 1 && !string.IsNullOrWhiteSpace(model.Text)
+        OllamaDynamicPlanner? modelPlanner = provider.SelectedIndex == 1 && !string.IsNullOrWhiteSpace(model.Text)
             ? new OllamaDynamicPlanner(model.Text.Trim())
             : null;
 
@@ -222,6 +222,7 @@ internal sealed partial class PilotForm
             (next, message) => { if (!token.IsCancellationRequested) { phase = next; Log(message); } },
             token);
 
-        Log($"Dynamic summary: {result.Summary} · total {result.TotalMs:F0} ms (inference {result.TotalInferenceMs:F0} ms, dispatch {result.TotalDispatchMs:F0} ms)");
+        Log($"Dynamic ({result.Status}): {result.Summary} · total {result.TotalMs:F0} ms (inference {result.TotalInferenceMs:F0} ms, dispatch {result.TotalDispatchMs:F0} ms)");
+        if (!result.Completed) phase = OperatorState.Failed;
     }
 }

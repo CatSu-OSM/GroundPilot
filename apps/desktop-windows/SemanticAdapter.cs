@@ -76,8 +76,7 @@ internal static class SemanticAdapter
         }
 
         var op = command.Action.Op;
-        if (op is not (SemanticOp.Expand or SemanticOp.Collapse or SemanticOp.NavigateMenu))
-            VerifyBeforeDispatch();
+        VerifyBeforeDispatch();
 
         long dispatched = Stopwatch.GetTimestamp();
         switch (op)
@@ -123,7 +122,14 @@ internal static class SemanticAdapter
 
             case SemanticOp.SetSlider:
                 double sliderVal = double.Parse(command.Action.Value!, CultureInfo.InvariantCulture);
-                ((RangeValuePattern)element.GetCurrentPattern(RangeValuePattern.Pattern)).SetValue(sliderVal);
+                if (element.TryGetCurrentPattern(RangeValuePattern.Pattern, out var rangeObj))
+                    ((RangeValuePattern)rangeObj).SetValue(sliderVal);
+                else
+                {
+                    var sliderVp = (ValuePattern)element.GetCurrentPattern(ValuePattern.Pattern);
+                    if (sliderVp.Current.IsReadOnly) throw new UnauthorizedAccessException("Slider is read-only.");
+                    sliderVp.SetValue(sliderVal.ToString(CultureInfo.InvariantCulture));
+                }
                 break;
 
             case SemanticOp.Toggle:

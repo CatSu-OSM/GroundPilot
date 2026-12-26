@@ -179,6 +179,11 @@ internal sealed partial class PilotForm
             uiaTotal += watch.Elapsed.TotalMilliseconds;
             semanticChange = ClassifyControls(observation, next);
             observation = next;
+            var previewLabels = string.Join(", ", next.Targets.Where(t => t.Label.Length > 0).Select(t => t.Label).Distinct().Take(5));
+            string scopeTag = dynamicSession is { } ds
+                ? $"{ds.Profile.ProfileId} ({(ds.AllowWrite ? "Read+Write" : "Read-Only")}, {ds.RemainingActions} left)"
+                : grant is { } g ? $"{g.App} ({(g.Edit ? "Edit" : "Nav")})" : SelectedMode.ToString();
+            indicator?.Seen($"Scope: {scopeTag} · Sees {next.Targets.Length} controls: {previewLabels}");
             plan.Enabled = true;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }

@@ -1,6 +1,6 @@
 # Roadmap
 
-The blueprint remains the source of truth for the full MVP. The current development build is 0.7.0-preview.1.
+The blueprint remains the source of truth for the full MVP. The current development build is 0.7.0-preview.2.
 
 | Milestone | Status |
 |---|---|

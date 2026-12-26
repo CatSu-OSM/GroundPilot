@@ -9,11 +9,20 @@ jobs:
         with:
           dotnet-version: '8.0.x'
       - run: dotnet build apps/desktop-windows/GroundPilot.csproj -c Release
+      - run: dotnet build apps/test-fixture/GroundPilot.TestFixture.csproj -c Release
       - run: dotnet run --project tests/GroundPilot.Tests.csproj -c Release
       - run: dotnet build desktop-tests/Live.csproj -c Release
       - shell: pwsh
         run: ./scripts/publish.ps1 -WithVoice:($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch')
+      - shell: pwsh
+        run: |
+          $root = Resolve-Path dist/GroundPilot-0.7.0-preview.2
+          Test-Path (Join-Path $root 'SHA256SUMS.txt') | Out-Null
+          $proc = Start-Process (Join-Path $root 'fixture/GroundPilot.TestFixture.exe') -ArgumentList '--layout','A' -PassThru
+          Start-Sleep -Seconds 2
+          if ($proc.HasExited) { throw "Fixture exited prematurely with $($proc.ExitCode)" }
+          Stop-Process -Id $proc.Id -Force
       - uses: actions/upload-artifact@v6
         with:
-          name: GroundPilot-0.6.0-preview.1-win-x64
-          path: dist/GroundPilot-0.6.0-preview.1
+          name: GroundPilot-0.7.0-preview.2-win-x64
+          path: dist/GroundPilot-0.7.0-preview.2

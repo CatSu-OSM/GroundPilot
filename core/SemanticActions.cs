@@ -78,7 +78,9 @@ public static class SemanticCapabilities
         if (target.HasPattern("Value") && profile.AllowsPattern("Value") && !target.IsReadOnly && profile.IsWritableKind(target.Kind) && target.Kind is "Edit" or "Document" or "ComboBox")
             ops.Add(SemanticOp.SetValue);
 
-        if (target.HasPattern("RangeValue") && profile.AllowsPattern("RangeValue") && !target.IsReadOnly && profile.IsWritableKind(target.Kind) && target.Kind == "Slider")
+        if ((target.HasPattern("RangeValue") && profile.AllowsPattern("RangeValue") ||
+             target.HasPattern("Value") && profile.AllowsPattern("Value")) &&
+            !target.IsReadOnly && profile.IsWritableKind(target.Kind) && target.Kind == "Slider")
             ops.Add(SemanticOp.SetSlider);
 
         if (target.HasPattern("Toggle") && profile.AllowsPattern("Toggle") && profile.IsWritableKind(target.Kind) && target.Kind is "CheckBox" or "RadioButton" or "Button")
@@ -150,6 +152,11 @@ public sealed partial class PermissionBroker
 
         if (session.Profile.IsRestrictedLabel(fresh.Label, fresh.AutomationId))
             return new(false, "Control label or identifier matches a restricted operation.");
+
+        if (!string.IsNullOrEmpty(fresh.Label) && string.IsNullOrEmpty(fresh.AutomationId) &&
+            current.Targets.Count(t => t.Enabled && !t.Password && t.Kind == fresh.Kind &&
+                t.Label.Equals(fresh.Label, StringComparison.OrdinalIgnoreCase)) > 1)
+            return new(false, "Ambiguous duplicate control label without unique AutomationId.");
 
         var supported = SemanticCapabilities.SupportedFor(fresh, session.Profile);
         if (!supported.Contains(action.Op))

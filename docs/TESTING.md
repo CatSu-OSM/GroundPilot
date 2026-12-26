@@ -73,7 +73,15 @@ Separately, only with consent, `& $trial --mic-once` opens the visible default-i
 
 ## Generalized dynamic interaction (v0.7)
 
-Run the core suite (`dotnet run --project tests/GroundPilot.Tests.csproj -c Release`) to verify all 182 checks, including generic profiles, semantic UIA patterns, dynamic planning, verification, and voice dynamic goal parsing.
+Run the core suite (`dotnet run --project tests/GroundPilot.Tests.csproj -c Release`) to verify all 191 checks, including generic profiles, semantic UIA patterns, objective completion tracking, dynamic planning, verification, and voice dynamic goal parsing.
+
+For automated live desktop testing against the disposable multi-layout fixture, Character Map, and Calculator focus checks:
+
+```powershell
+dotnet build apps/test-fixture/GroundPilot.TestFixture.csproj -c Release
+dotnet build desktop-tests/Live.csproj -c Release
+.\desktop-tests\bin\Release\net8.0-windows\GroundPilot.exe --dynamic
+```
 
 For interactive multi-layout testing on an unlocked desktop:
 

@@ -17,6 +17,8 @@ internal sealed class CaptureIndicator : Form
     private TaskCompletionSource<bool>? pending;
     public VoiceBar Voice {get;}
     private readonly Label app=new(){AutoSize=true,MaximumSize=new(330,0),UseMnemonic=false};
+    private readonly Label seen = new() { AutoSize = true, MaximumSize = new(330, 0), ForeColor = Color.DimGray, UseMnemonic = false };
+    public void Seen(string value) => seen.Text = value;
     public CaptureIndicator(string stopKey, Action stop, Action pause, Action expand, Action<string> submit, Action changed, string application, IAudioCaptureProvider? audio=null)
     {
         Voice=new VoiceBar(audio);
@@ -37,9 +39,9 @@ internal sealed class CaptureIndicator : Form
             button.Click += (_,_) => action();
             return button;
         }
-        panel.Controls.AddRange([Command("Stop", stop), Command("Pause", pause), Command("Main", expand), status, app, activity, Voice, goal, instruction, run, verifiedOutcome, feedback, approve, reject,
+        panel.Controls.AddRange([Command("Stop", stop), Command("Pause", pause), Command("Revoke", stop), Command("Main", expand), status, app, seen, activity, Voice, goal, instruction, run, verifiedOutcome, feedback, approve, reject,
             Command("Replan", () => submit(instruction.Text))]);
-        foreach (var control in new Control[] {status,app,activity,Voice,goal,run,verifiedOutcome,feedback,reject}) panel.SetFlowBreak(control,true);
+        foreach (var control in new Control[] {status,app,seen,activity,Voice,goal,run,verifiedOutcome,feedback,reject}) panel.SetFlowBreak(control,true);
         Controls.Add(panel);
         instruction.TextChanged += (_,_) => changed();
         run.Click += (_,_) => submit(instruction.Text);

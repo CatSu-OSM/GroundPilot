@@ -305,6 +305,41 @@ Equal(VoiceIntent.DynamicGoal, VoiceCommands.Parse(new("set Profile Name to Alic
 Equal(VoiceIntent.Review, VoiceCommands.Parse(new("set Profile Name to Alice", false, 0.9)).Intent);
 Equal(VoiceIntent.Review, VoiceCommands.Parse(new("set Profile Name to Alice", true, 0.4)).Intent);
 
+// --- v0.7.0-preview.2 Objective completion, verification & semantic security checks ---
+// 1. Multi-step objective requires ALL requirements satisfied on final observation
+var multiGoal = "set Profile Name to \"Alice\" then check Auto Sync then click Apply Settings";
+var reqs = ObjectiveTracker.ExtractRequirements(multiGoal, dynSession, dynObs);
+Equal(3, reqs.Count);
+// Partial satisfaction (only Profile Name set, Auto Sync still Off, Apply not clicked) must NOT complete
+var partialObs = dynObs with { Targets = [tEdit with { Value = "Alice" }, tCheck, tSlider, tApply] };
+var partialEval = ObjectiveTracker.EvaluateFinalObjective(dynObs, partialObs, reqs, 1);
+Equal(false, partialEval.AllSatisfied);
+
+// 2. Premature done with unrelated or invalid ExpectedResult is rejected
+var badDoneEval = ObjectiveTracker.EvaluateFinalObjective(dynObs, partialObs, [], 1, new("done", ExpectedResult: new("nonexistent_type")));
+Equal(false, badDoneEval.AllSatisfied);
+
+// 3. ControlVisible on an already-visible button does NOT verify a button click
+var alreadyVisible = DynamicVerification.Verify(dynObs, dynObs, new("invoke", "1.5", null, new(ExpectedOutcomeTypes.ControlVisible, Label: "Apply Settings")));
+Equal(false, alreadyVisible.Verified);
+
+// 4. StateTextChanged verifies only when a status/text control actually changes semantically
+var tBanner = new Target("1.11", "Status: Ready", "Text", 10, 350, 200, 25, true, false, null, false, "banner");
+var obsWithBanner = dynObs with { Targets = [..dynObs.Targets, tBanner] };
+var obsAfterBanner = obsWithBanner with { Targets = [..dynObs.Targets, tBanner with { Label = "Applied: Alice | Sync=On | Vol=65" }] };
+Equal(false, DynamicVerification.Verify(obsWithBanner, obsWithBanner, new("invoke", "1.5", null, new(ExpectedOutcomeTypes.StateTextChanged, "1.5"))).Verified);
+Equal(true, DynamicVerification.Verify(obsWithBanner, obsAfterBanner, new("invoke", "1.5", null, new(ExpectedOutcomeTypes.StateTextChanged, "1.5"))).Verified);
+
+// 5. Validation rejects mismatched target_id or mismatched expected value
+Equal(false, DynamicPlanner.ValidateProposal(new("set_value", "1.1", "Alice", new(ExpectedOutcomeTypes.ControlValueEquals, "1.2", "Alice")), dynSession, dynObs, dynObs, true, dynNow, fixtureExe).Allowed);
+Equal(false, DynamicPlanner.ValidateProposal(new("set_value", "1.1", "Alice", new(ExpectedOutcomeTypes.ControlValueEquals, "1.1", "Bob")), dynSession, dynObs, dynObs, true, dynNow, fixtureExe).Allowed);
+
+// 6. Duplicate ambiguous control label without unique AutomationId is blocked
+var dupBtn1 = new Target("2.1", "Apply", "Button", 10, 10, 80, 25, true, false, null, false, "", ["Invoke"]);
+var dupBtn2 = new Target("2.2", "Apply", "Button", 100, 10, 80, 25, true, false, null, false, "", ["Invoke"]);
+var dupObs = dynObs with { Targets = [dupBtn1, dupBtn2] };
+Equal(false, broker.CheckSemantic(dynSession, dupObs, dupObs, new(SemanticOp.Invoke, "2.1"), true, dynNow, fixtureExe).Allowed);
+
 Console.WriteLine($"Passed {checks + 1} checks.");
 
 sealed class TestInput:IAudioCaptureProvider

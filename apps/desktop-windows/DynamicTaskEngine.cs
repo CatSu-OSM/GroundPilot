@@ -16,6 +16,7 @@ internal sealed record DynamicStepLog(
 
 internal sealed record DynamicRunResult(
     bool Completed,
+    TaskOutcomeStatus Status,
     string Summary,
     IReadOnlyList<DynamicStepLog> Steps,
     double TotalMs,
@@ -43,6 +44,7 @@ internal sealed class DynamicTaskEngine
 
         var logs = new List<DynamicStepLog>();
         var completedClauses = new List<string>();
+        List<ObjectiveRequirement> requirements = [];
         double totalInferenceMs = 0;
         double totalDispatchMs = 0;
         int observations = 0;
@@ -57,6 +59,7 @@ internal sealed class DynamicTaskEngine
         {
             var initialObs = await ObserveBoundedAsync(window, token);
             observations++;
+            requirements = ObjectiveTracker.ExtractRequirements(objective, session, initialObs);
 
             for (int stepIndex = 0; stepIndex < session.MaxActions; stepIndex++)
             {
@@ -93,15 +96,36 @@ internal sealed class DynamicTaskEngine
                 planWatch.Stop();
 
                 if (proposal == null)
-                    throw new InvalidOperationException("Could not determine a safe supported operation for this objective. Try naming the control label or enable a local Ollama model.");
+                {
+                    var partial = logs.Count > 0 ? TaskOutcomeStatus.Partial : TaskOutcomeStatus.Failed;
+                    throw new InvalidOperationException($"{partial}: Could not determine a safe supported operation for this objective.");
+                }
 
-                // 2. Check completion
+                // 2. Check objective completion against a final fresh observation
                 if (proposal.Action == "done")
                 {
-                    if (logs.Count == 0 && !DynamicVerification.IsAlreadySatisfied(currentObs, proposal))
-                        throw new InvalidOperationException("No operation was verified toward the objective.");
-                    update(OperatorState.Completed, $"Completed ({logs.Count} steps · {totalClock.ElapsedMilliseconds} ms total, {totalInferenceMs:F0} ms inference)");
-                    return new(true, proposal.Reason ?? "Objective verified.", logs, totalClock.Elapsed.TotalMilliseconds, totalInferenceMs, totalDispatchMs);
+                    var finalObs = await ObserveBoundedAsync(window, token);
+                    observations++;
+                    int verifiedCount = logs.Count(l => l.Status is "verified" or "skipped");
+                    var (allSatisfied, evalSummary, updatedReqs) = ObjectiveTracker.EvaluateFinalObjective(
+                        initialObs, finalObs, requirements, verifiedCount, proposal);
+                    requirements = updatedReqs.ToList();
+
+                    if (!allSatisfied)
+                    {
+                        if (modelPlanner != null && modelCalls < maxModelCalls && stepIndex + 1 < session.MaxActions)
+                        {
+                            completedClauses.Add($"Rejected premature done: {evalSummary}");
+                            update(OperatorState.Replanning, $"Objective incomplete ({evalSummary}). Replanning…");
+                            continue;
+                        }
+                        update(OperatorState.Failed, $"Incomplete: {evalSummary}");
+                        return new(false, verifiedCount > 0 ? TaskOutcomeStatus.Partial : TaskOutcomeStatus.Unverifiable,
+                            evalSummary, logs, totalClock.Elapsed.TotalMilliseconds, totalInferenceMs, totalDispatchMs);
+                    }
+
+                    update(OperatorState.Completed, $"Completed: {evalSummary} ({logs.Count} steps · {totalClock.ElapsedMilliseconds} ms total, {totalInferenceMs:F0} ms inference)");
+                    return new(true, TaskOutcomeStatus.Completed, evalSummary, logs, totalClock.Elapsed.TotalMilliseconds, totalInferenceMs, totalDispatchMs);
                 }
 
                 // 3. Validate proposal independently
@@ -120,13 +144,15 @@ internal sealed class DynamicTaskEngine
                     string summary = $"{currentObs.Title}: {currentObs.Targets.Length} controls ({string.Join(", ", currentObs.Targets.Select(t => t.Label).Where(l => l.Length > 0).Take(10))})";
                     logs.Add(new(stepIndex, proposal.Action, null, "verified", planWatch.Elapsed.TotalMilliseconds, inferenceMs, 0, 0, 0));
                     update(OperatorState.Completed, "Report: " + summary);
-                    return new(true, summary, logs, totalClock.Elapsed.TotalMilliseconds, totalInferenceMs, totalDispatchMs);
+                    return new(true, TaskOutcomeStatus.Completed, summary, logs, totalClock.Elapsed.TotalMilliseconds, totalInferenceMs, totalDispatchMs);
                 }
 
                 // 5. Skip already satisfied operation
                 if (DynamicVerification.IsAlreadySatisfied(currentObs, proposal))
                 {
                     completedClauses.Add($"{proposal.Action} {target?.Label ?? proposal.TargetId} (already satisfied)");
+                    if (stepIndex < requirements.Count)
+                        requirements[stepIndex] = requirements[stepIndex] with { Satisfied = true, Detail = "Already satisfied" };
                     logs.Add(new(stepIndex, proposal.Action, target?.Label, "skipped", planWatch.Elapsed.TotalMilliseconds, inferenceMs, 0, 0, 0));
                     update(OperatorState.Replanning, $"Skipped {proposal.Action} on '{target?.Label}' (already satisfied).");
                     continue;
@@ -198,7 +224,10 @@ internal sealed class DynamicTaskEngine
                 verifyWatch.Stop();
 
                 if (!verification.Verified)
-                    throw new InvalidOperationException($"Verification failed ({verification.Status}): {verification.Detail}");
+                    throw new InvalidOperationException($"Unverifiable ({verification.Status}): {verification.Detail}");
+
+                if (stepIndex < requirements.Count)
+                    requirements[stepIndex] = requirements[stepIndex] with { Satisfied = true, Detail = verification.Detail };
 
                 completedClauses.Add($"{proposal.Action} '{target?.Label}' → {verification.Detail}");
                 logs.Add(new(stepIndex, proposal.Action, target?.Label, verification.Status,

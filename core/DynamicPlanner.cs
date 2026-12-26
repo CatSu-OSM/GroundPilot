@@ -18,11 +18,13 @@ public static class ExpectedOutcomeTypes
     public const string MenuState = "menu_state";
     public const string NavigationLocation = "navigation_location";
     public const string ResultTextContains = "result_text_contains";
+    public const string StateTextChanged = "state_text_changed";
 
     public static readonly string[] All =
     [
         ControlValueEquals, ControlValueChanged, SelectionChanged, CheckboxState,
-        SliderValue, FocusState, ControlVisible, MenuState, NavigationLocation, ResultTextContains
+        SliderValue, FocusState, ControlVisible, MenuState, NavigationLocation, ResultTextContains,
+        StateTextChanged
     ];
 
     public static bool IsValid(string? type) =>
@@ -153,12 +155,22 @@ public static class DynamicVerification
                     int count = after.Targets.Count(t => t.Label.Equals(expected.Label, StringComparison.OrdinalIgnoreCase));
                     if (!existed && count >= 1)
                         return new(true, "verified", $"Control '{expected.Label}' became visible.");
-                    if (count >= 1 && expected.Value == "present")
-                        return new(true, "verified", $"Control '{expected.Label}' is visible.");
+                    return new(false, "unverified", $"Control '{expected.Label}' did not newly appear.");
                 }
-                else if (afterTarget != null)
-                    return new(true, "verified", $"Control '{afterTarget.Label}' is visible.");
-                return new(false, "unverified", "Expected control is not visible.");
+                else if (afterTarget != null && beforeTarget == null)
+                    return new(true, "verified", $"Control '{afterTarget.Label}' became visible.");
+                return new(false, "unverified", "Expected control did not newly appear.");
+
+            case ExpectedOutcomeTypes.StateTextChanged:
+                var changedLabels = after.Targets
+                    .Where(t => t.Kind is "Text" or "StatusBar" or "Edit" && t.Id != targetId)
+                    .Where(t => before.Targets.Any(b => b.Id == t.Id && (b.Label != t.Label || b.Value != t.Value)))
+                    .ToArray();
+                if (changedLabels.Length > 0)
+                    return new(true, "verified", $"Observed state text change: '{changedLabels[0].Label}'.");
+                if (after.Targets.Any(t => t.Kind is "Text" or "MenuItem" && !before.Targets.Any(b => b.Id == t.Id)))
+                    return new(true, "verified", "New UI text or menu item appeared.");
+                return new(false, "unverified", "No semantic state text change observed.");
 
             case ExpectedOutcomeTypes.MenuState:
                 if (afterTarget != null && expected.Value != null)
@@ -231,6 +243,100 @@ public sealed record DynamicPlanStepResult(
     double PlanningMs,
     double InferenceMs);
 
+public sealed record ObjectiveRequirement(
+    string Description,
+    ExpectedOutcome Expected,
+    bool Satisfied = false,
+    string? Detail = null);
+
+public enum TaskOutcomeStatus { Completed, Partial, Interrupted, Failed, Unverifiable }
+
+public static class ObjectiveTracker
+{
+    public static List<ObjectiveRequirement> ExtractRequirements(
+        string objective,
+        AuthorizedSession session,
+        Observation initialObs)
+    {
+        var reqs = new List<ObjectiveRequirement>();
+        var clauses = Regex.Split(objective.Trim(), @"\s+(?:and\s+then|then)\s+", RegexOptions.IgnoreCase);
+        foreach (string raw in clauses)
+        {
+            string clause = raw.Trim();
+            if (clause.Length == 0) continue;
+            var matched = DynamicPlanner.TryPlanDeterministic(clause, session, initialObs, []);
+            if (matched?.ExpectedResult is { } exp && matched.Action != "done")
+                reqs.Add(new(clause, exp));
+        }
+        return reqs;
+    }
+
+    public static bool IsRequirementSatisfiedOn(Observation obs, ExpectedOutcome expected)
+    {
+        var target = expected.TargetId != null ? obs.Targets.SingleOrDefault(t => t.Id == expected.TargetId) : null;
+        return expected.Type switch
+        {
+            ExpectedOutcomeTypes.ControlValueEquals => target != null && target.Value == expected.Value,
+            ExpectedOutcomeTypes.CheckboxState => target != null && string.Equals(target.ToggleState ?? target.Value, expected.Value, StringComparison.OrdinalIgnoreCase),
+            ExpectedOutcomeTypes.SliderValue => target != null && double.TryParse(expected.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var ev) &&
+                ((target.RangeValue.HasValue && Math.Abs(target.RangeValue.Value - ev) < 0.001) || string.Equals(target.Value, expected.Value, StringComparison.OrdinalIgnoreCase)),
+            ExpectedOutcomeTypes.SelectionChanged => target is { Selected: true },
+            ExpectedOutcomeTypes.FocusState => target is { Focused: true },
+            ExpectedOutcomeTypes.MenuState => target != null && expected.Value != null &&
+                ((expected.Value.Equals("expanded", StringComparison.OrdinalIgnoreCase) && target.Expanded == true) ||
+                 (expected.Value.Equals("collapsed", StringComparison.OrdinalIgnoreCase) && target.Expanded == false)),
+            ExpectedOutcomeTypes.NavigationLocation => !string.IsNullOrWhiteSpace(expected.Value) &&
+                (obs.Title.Contains(expected.Value, StringComparison.OrdinalIgnoreCase) ||
+                 obs.Targets.Any(t => t.Selected == true && t.Label.Contains(expected.Value, StringComparison.OrdinalIgnoreCase))),
+            ExpectedOutcomeTypes.ResultTextContains => !string.IsNullOrWhiteSpace(expected.Value) &&
+                obs.Targets.Any(t => (t.Value?.Contains(expected.Value, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                     t.Label.Contains(expected.Value, StringComparison.OrdinalIgnoreCase)),
+            _ => false
+        };
+    }
+
+    public static (bool AllSatisfied, string Summary, IReadOnlyList<ObjectiveRequirement> Updated) EvaluateFinalObjective(
+        Observation initialObs,
+        Observation finalObs,
+        IReadOnlyList<ObjectiveRequirement> requirements,
+        int verifiedActionCount,
+        DynamicProposal? doneProposal = null)
+    {
+        if (requirements.Count > 0)
+        {
+            var updated = new List<ObjectiveRequirement>(requirements.Count);
+            foreach (var req in requirements)
+            {
+                bool sat = req.Expected.Type is ExpectedOutcomeTypes.StateTextChanged or ExpectedOutcomeTypes.ControlValueChanged or ExpectedOutcomeTypes.ControlVisible
+                    ? req.Satisfied
+                    : IsRequirementSatisfiedOn(finalObs, req.Expected);
+                updated.Add(req with { Satisfied = sat });
+            }
+            int doneCount = updated.Count(r => r.Satisfied);
+            if (doneCount == updated.Count)
+                return (true, $"All {doneCount}/{updated.Count} objective requirements verified.", updated);
+            return (false, $"Partial objective: {doneCount}/{updated.Count} requirements verified.", updated);
+        }
+
+        if (doneProposal?.ExpectedResult is { } doneExp)
+        {
+            if (!ExpectedOutcomeTypes.IsValid(doneExp.Type))
+                return (false, "Rejected invalid final objective verification condition.", requirements);
+            if (doneExp.Type is ExpectedOutcomeTypes.StateTextChanged or ExpectedOutcomeTypes.ControlValueChanged or ExpectedOutcomeTypes.ControlVisible)
+            {
+                var check = DynamicVerification.Verify(initialObs, finalObs, doneProposal);
+                return (check.Verified, check.Detail, requirements);
+            }
+            bool ok = IsRequirementSatisfiedOn(finalObs, doneExp);
+            return (ok, ok ? $"Final objective verified ({doneExp.Type})." : $"Final objective condition not met ({doneExp.Type}).", requirements);
+        }
+
+        return verifiedActionCount > 0
+            ? (true, $"Completed {verifiedActionCount} verified action(s).", requirements)
+            : (false, "No verified outcome satisfies the objective.", requirements);
+    }
+}
+
 public static class DynamicPlanner
 {
     public static DynamicPlanRequest BuildRequest(
@@ -287,9 +393,22 @@ public static class DynamicPlanner
         if (op == null)
             return new(false, $"Unknown model-proposed action '{proposal.Action}'.");
 
-        if (!SemanticCapabilities.IsReadOnlyOp(op.Value) &&
-            (proposal.ExpectedResult == null || !ExpectedOutcomeTypes.IsValid(proposal.ExpectedResult.Type)))
-            return new(false, "Non-read-only action must specify a valid expected_result.");
+        if (!SemanticCapabilities.IsReadOnlyOp(op.Value))
+        {
+            if (proposal.ExpectedResult == null || !ExpectedOutcomeTypes.IsValid(proposal.ExpectedResult.Type))
+                return new(false, "Non-read-only action must specify a valid expected_result.");
+            var exp = proposal.ExpectedResult;
+            if (exp.TargetId != null && proposal.TargetId != null && exp.TargetId != proposal.TargetId &&
+                exp.Type is ExpectedOutcomeTypes.ControlValueEquals or ExpectedOutcomeTypes.CheckboxState or ExpectedOutcomeTypes.SliderValue or ExpectedOutcomeTypes.FocusState or ExpectedOutcomeTypes.MenuState)
+                return new(false, "Verification target does not match action target.");
+            if (op.Value == SemanticOp.SetValue && exp.Type == ExpectedOutcomeTypes.ControlValueEquals && exp.Value != proposal.Value)
+                return new(false, "Verification value does not match requested text value.");
+            if (op.Value == SemanticOp.SetSlider && exp.Type == ExpectedOutcomeTypes.SliderValue && exp.Value != proposal.Value)
+                return new(false, "Verification value does not match requested slider value.");
+            if (op.Value == SemanticOp.Toggle && exp.Type == ExpectedOutcomeTypes.CheckboxState &&
+                exp.Value is not ("On" or "Off" or "Indeterminate"))
+                return new(false, "Invalid checkbox expected state.");
+        }
 
         var semanticAction = new SemanticAction(
             op.Value,
@@ -375,7 +494,7 @@ public static class DynamicPlanner
         var sliderMatch = Regex.Match(clause, @"^(?:set\s+(?:slider\s+)?)?(.+?)\s+to\s+(-?\d+(?:\.\d+)?)$", RegexOptions.IgnoreCase);
         if (sliderMatch.Success)
         {
-            var target = UniqueByLabel(sliderMatch.Groups[1].Value.Trim(), t => t.Kind == "Slider" && t.HasPattern("RangeValue"));
+            var target = UniqueByLabel(sliderMatch.Groups[1].Value.Trim(), t => t.Kind == "Slider" && (t.HasPattern("RangeValue") || t.HasPattern("Value")));
             if (target != null && SemanticCapabilities.SupportedFor(target, session.Profile).Contains(SemanticOp.SetSlider))
             {
                 string val = sliderMatch.Groups[2].Value;
@@ -387,7 +506,7 @@ public static class DynamicPlanner
         var sliderPrefix = Regex.Match(clause, @"^slider\s+(-?\d+(?:\.\d+)?)\s+(.+)$", RegexOptions.IgnoreCase);
         if (sliderPrefix.Success)
         {
-            var target = UniqueByLabel(sliderPrefix.Groups[2].Value.Trim(), t => t.Kind == "Slider" && t.HasPattern("RangeValue"));
+            var target = UniqueByLabel(sliderPrefix.Groups[2].Value.Trim(), t => t.Kind == "Slider" && (t.HasPattern("RangeValue") || t.HasPattern("Value")));
             if (target != null && SemanticCapabilities.SupportedFor(target, session.Profile).Contains(SemanticOp.SetSlider))
             {
                 string val = sliderPrefix.Groups[1].Value;
@@ -480,13 +599,13 @@ public static class DynamicPlanner
                 if (supported.Contains(SemanticOp.NavigateMenu))
                 {
                     return new("navigate_menu", target.Id, null,
-                        new(ExpectedOutcomeTypes.ControlVisible, Label: target.Label, Value: "present"),
+                        new(ExpectedOutcomeTypes.StateTextChanged, target.Id),
                         $"Navigate menu '{target.Label}'.");
                 }
                 if (supported.Contains(SemanticOp.Invoke))
                 {
                     return new("invoke", target.Id, null,
-                        new(ExpectedOutcomeTypes.ControlVisible, Label: target.Label, Value: "present"),
+                        new(ExpectedOutcomeTypes.StateTextChanged, target.Id),
                         $"Invoke '{target.Label}'.");
                 }
             }

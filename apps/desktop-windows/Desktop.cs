@@ -133,7 +133,7 @@ internal static class Desktop
             try {
                 var p=item.Current;
                 var b=p.BoundingRectangle;
-                if(p.ControlType != null && !p.IsOffscreen && !p.IsPassword && !b.IsEmpty && double.IsFinite(b.X+b.Y+b.Width+b.Height) && b.Width>1 && b.Height>1)
+                if(p.ControlType != null && (!p.IsOffscreen || p.ControlType == ControlType.TabItem) && !p.IsPassword && !b.IsEmpty && double.IsFinite(b.X+b.Y+b.Width+b.Height) && b.Width>1 && b.Height>1)
                 {
                     var id=string.Join(".",item.GetRuntimeId());
                     if(id.Length>0 && !elements.ContainsKey(id))
@@ -199,6 +199,11 @@ internal static class Desktop
                 }
                 var children=new List<AutomationElement>();
                 for(var child=walker.GetFirstChild(item);child!=null && children.Count<200;child=walker.GetNextSibling(child)) { ct.ThrowIfCancellationRequested(); children.Add(child); }
+                if (p.ControlType == ControlType.Tab)
+                {
+                    foreach (AutomationElement tabItem in item.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem)))
+                        if (!children.Any(c => Automation.Compare(c, tabItem))) children.Add(tabItem);
+                }
                 for(int i=children.Count-1;i>=0;i--) pending.Push(children[i]);
             } catch(ElementNotAvailableException) { }
         }

@@ -43,6 +43,11 @@ internal static class Live
             Inference().GetAwaiter().GetResult();
             return;
         }
+        if (args is ["--dynamic"])
+        {
+            DynamicTrial.RunAll().GetAwaiter().GetResult();
+            return;
+        }
         if (args is ["--apps" or "--spoken", var profile])
         {
             using var form = args[0]=="--spoken" ? new PilotForm(new SyntheticInput()) : new PilotForm();

@@ -80,12 +80,12 @@ public static class ProfileRegistry
     public static readonly string[] DefaultRestrictedKeywords =
     [
         "delete", "remove", "erase", "wipe", "destroy", "drop", "truncate",
-        "submit", "send", "post", "publish", "upload",
-        "pay", "purchase", "buy", "checkout", "transfer", "wire",
+        "submit", "send", "post", "publish", "upload", "email", "message",
+        "pay", "purchase", "buy", "checkout", "transfer", "wire", "billing", "bank",
         "format", "reset", "factory", "install", "uninstall",
-        "admin", "administrator", "elevate", "uac", "sudo",
+        "admin", "administrator", "elevate", "uac", "sudo", "registry", "firewall",
         "shell", "terminal", "powershell", "cmd", "execute", "run",
-        "password", "passcode", "pin", "credential", "token", "secret", "key",
+        "password", "passcode", "pin code", "credential", "token", "secret", "key", "login", "signin",
         "grant", "revoke", "permission", "security",
         "shutdown", "restart", "reboot", "sign out", "log off", "exit", "quit"
     ];

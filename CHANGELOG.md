@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0-preview.2 — generalized validation and reliability
+
+- Fixed CI/portable packaging (`NETSDK1047` / `NETSDK1004`) in `scripts/publish.ps1` and `.github/workflows/ci.yml`, added `global.json`, and generated/verified `SHA256SUMS.txt`.
+- Added `ObjectiveTracker` and `TaskOutcomeStatus` (`Completed`, `Partial`, `Interrupted`, `Failed`, `Unverifiable`) requiring final fresh-observation verification of all objective requirements.
+- Hardened `SemanticAdapter` (`VerifyBeforeDispatch` on `Expand`, `Collapse`, and `NavigateMenu`), added duplicate-label ambiguity checks in `PermissionBroker.CheckSemantic`, and added `TrackBar` `ValuePattern` fallback.
+- Enabled final reliable spoken objectives to use `OllamaDynamicPlanner` when selected, added live `Seen` / `Scope` / `Revoke` controls to `CaptureIndicator`, and added `--dynamic` live desktop trials (`desktop-tests/DynamicTrial.cs`).
+- Expanded core regression suite to 191 checks and validated live UIA execution across Fixture Layouts A, B, C, Character Map (`charmap.exe`), and 3/3 Calculator launches. See [v0.7 acceptance report](docs/acceptance-v0.7.md).
+
 ## 0.7.0-preview.1 — general-purpose supervised interaction
 
 - Added generic `AppProfile` and `AuthorizedSession` with `Authorize selected…` identity-verified window authorization (read-only by default).

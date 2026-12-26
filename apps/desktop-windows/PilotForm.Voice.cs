@@ -72,7 +72,9 @@ internal sealed partial class PilotForm
             assigning=true;
             try { task.Text=goal; panel.Objective(goal); }
             finally { assigning=false; }
-            if(command.Intent is VoiceIntent.Review or VoiceIntent.Reset || goal.Length==0)
+            bool allowFreeformDynamic = command.Intent == VoiceIntent.Review && goal.Length > 0 &&
+                SelectedMode == Mode.Supervised && dynamicSession != null && provider.SelectedIndex == 1;
+            if ((command.Intent is VoiceIntent.Review or VoiceIntent.Reset || goal.Length == 0) && !allowFreeformDynamic)
             {
                 panel.Feedback("Review or correct the transcript. No action taken.");
                 panel.Voice.Say("Please review the instruction.");
