@@ -10,7 +10,8 @@
 - Added Fixture Layout D (painted canvas text and button absent from UIA, opt-in `--animate` for capture benchmarks) and live `--dynamic` trials for OCR, visual grounding and natural-language model reasoning.
 - Added synthetic voice regression results (`--voice`, `--compare`, `--spoken Notepad|Calculator`) and a `--soak <minutes>` sustained trial (capture FPS, UIA/OCR/task latencies, model warm-up, memory, CPU, cancellation).
 - Hardened after an independent audit: fresh screen-capture frame provider in the app path, visual-grounding session/identity/budget/deadline checks before inference and before dispatch, 30 s approval window, restricted-overlap rejection, focus-only outcome rejected, and mixed model/deterministic clause progression.
-- Expanded core regression suite to 296 checks. See [v0.8 acceptance report](docs/acceptance-v0.8.md).
+- Fixed after the first manual acceptance test: typed `visually click …` goals reach supervised visual grounding, the frame-change check hashes only the visible window frame (not transparent resize borders that show GroundPilot's own scrolling log), the model box lists and auto-selects installed local Ollama models, and a wrong model name reports the installed names.
+- Expanded core regression suite to 314 checks. See [v0.8 acceptance report](docs/acceptance-v0.8.md).
 
 ## 0.7.0-preview.2 — generalized validation and reliability
 

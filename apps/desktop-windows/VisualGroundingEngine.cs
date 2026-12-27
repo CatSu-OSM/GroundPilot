@@ -22,6 +22,9 @@ internal sealed record VisualGroundingResult(
 // re-validate identity, geometry, revision and freshness -> single left click -> independent verification.
 internal sealed class VisualGroundingEngine
 {
+    // UI settle wait: overlay removal, focus restoration and post-click state refresh.
+    private const int SettleMs = 220;
+
     public async Task<VisualGroundingResult> RunAsync(
         WindowChoice window,
         AuthorizedSession session,
@@ -53,8 +56,17 @@ internal sealed class VisualGroundingEngine
 
         try
         {
+            // The user starts a typed or spoken goal from GroundPilot's own window or panel.
+            // Restore the authorized target first; any other foreground window is still refused.
             if (!Desktop.IsCurrent(window))
-                throw new InvalidOperationException("Switch to the authorized window before visual grounding.");
+            {
+                // Restore only from GroundPilot's own foreground window; another app keeps ownership.
+                if (!Desktop.ForegroundIsOwnProcess() || !restoreFocus())
+                    throw new InvalidOperationException("Switch to the authorized window before visual grounding.");
+                await Task.Delay(SettleMs, token);
+                if (!Desktop.IsCurrent(window))
+                    throw new InvalidOperationException("Switch to the authorized window before visual grounding.");
+            }
             Desktop.RequireOrdinaryWindow(window);
             var observation = await Desktop.ObserveAsync(window, token);
             var sessionCheck = VisualGrounding.ValidateSession(session, observation, DateTimeOffset.UtcNow);
@@ -108,10 +120,14 @@ internal sealed class VisualGroundingEngine
             if (!approved)
                 return Finish(false, "declined", "Visual target was declined. No click was sent.", proposal, visionMs, approvalMs, 0, 0, total, proposal.Confidence);
 
+            // The guidance outline is painted over the window. Hide it before the post-approval frame
+            // check, so its pixels do not count as a frame change and the click sees the real control.
+            showOverlay?.Invoke(null);
             token.ThrowIfCancellationRequested();
-            if (!restoreFocus())
+            if (!Desktop.IsCurrent(window) && (!Desktop.ForegroundIsOwnProcess() || !restoreFocus()))
                 return Finish(false, "rejected", "Could not restore focus to the authorized window.", proposal, visionMs, approvalMs, 0, 0, total, proposal.Confidence);
-            await Task.Delay(160, token);
+            // Let the overlay disappear and the window become active again before comparing pixels.
+            await Task.Delay(SettleMs, token);
 
             // Fresh frame and observation after approval: any change between proposal and dispatch rejects the target.
             FreshFrame? latest = null;
@@ -168,7 +184,7 @@ internal sealed class VisualGroundingEngine
 
             update(OperatorState.Verifying, "Verifying application state after the visual click…");
             var verifyWatch = Stopwatch.StartNew();
-            await Task.Delay(220, token);
+            await Task.Delay(SettleMs, token);
             Observation after;
             try
             {

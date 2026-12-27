@@ -47,9 +47,29 @@ internal static class Desktop
     {
         return Foreground == w.Handle && IsAvailable(w) && !IsIconic((nint)w.Handle);
     }
+    // True only when the foreground window belongs to this GroundPilot process (main form, panel or dialog).
+    public static bool ForegroundIsOwnProcess()
+    {
+        long foreground = Foreground;
+        return foreground != 0 &&
+            GetWindowThreadProcessId((nint)foreground, out uint pid) != 0 &&
+            pid == (uint)Environment.ProcessId;
+    }
     public static bool IsAvailable(WindowChoice w) =>
         GetWindowThreadProcessId((nint)w.Handle, out uint pid) != 0 &&
         pid == w.Process && IsWindowVisible((nint)w.Handle);
+
+    // The Win32 window rect of a normal resizable window includes transparent resize borders around
+    // the visible DWM frame. Returns how many pixels on each side belong to that invisible margin.
+    public static (int Left, int Top, int Right, int Bottom) VisibleFrameInsets(long handle)
+    {
+        nint h = (nint)handle;
+        if (DwmGetWindowAttribute(h, 9, out var visible, Marshal.SizeOf<NativeRect>()) == 0 && GetWindowRect(h, out var window) &&
+            visible.Right > visible.Left && visible.Bottom > visible.Top)
+            return (Math.Max(0, visible.Left - window.Left), Math.Max(0, visible.Top - window.Top),
+                Math.Max(0, window.Right - visible.Right), Math.Max(0, window.Bottom - visible.Bottom));
+        return (0, 0, 0, 0);
+    }
 
     public static string? ForegroundContext(WindowChoice window, bool selectedIsForeground)
     {

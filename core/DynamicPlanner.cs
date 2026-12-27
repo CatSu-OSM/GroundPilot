@@ -850,12 +850,8 @@ public sealed class OllamaDynamicPlanner(string model)
         if (!settings.RootElement.TryGetProperty("cloud", out var cloud) ||
             !cloud.TryGetProperty("disabled", out var disabled) || disabled.ValueKind != JsonValueKind.True)
             throw new InvalidOperationException("Start Ollama with OLLAMA_NO_CLOUD=1.");
-        using var status = await Client.GetAsync("api/tags", ct);
-        status.EnsureSuccessStatusCode();
-        using var installed = JsonDocument.Parse(await status.Content.ReadAsStringAsync(ct));
-        if (!installed.RootElement.GetProperty("models").EnumerateArray().Any(m =>
-            m.GetProperty("name").GetString() == model &&
-            (!m.TryGetProperty("remote_model", out var remote) || string.IsNullOrEmpty(remote.GetString()))))
-            throw new InvalidOperationException("Model not found locally.");
+        string[] installed = await OllamaPlanner.InstalledModelsAsync(ct);
+        if (!installed.Contains(model))
+            throw new InvalidOperationException(OllamaPlanner.MissingModelMessage(installed));
     }
 }

@@ -10,7 +10,7 @@ internal sealed partial class PilotForm : Form
     private readonly ComboBox windows=new(){DropDownStyle=ComboBoxStyle.DropDownList,Dock=DockStyle.Fill};
     private readonly ComboBox mode=new(){DropDownStyle=ComboBoxStyle.DropDownList,Dock=DockStyle.Fill};
     private readonly ComboBox provider=new(){DropDownStyle=ComboBoxStyle.DropDownList,Dock=DockStyle.Fill};
-    private readonly TextBox model=new(){PlaceholderText="Installed Ollama model name",Dock=DockStyle.Fill,Enabled=false};
+    private readonly ComboBox model=new(){DropDownStyle=ComboBoxStyle.DropDown,Dock=DockStyle.Fill,Enabled=false,MaxDropDownItems=8,AccessibleName="Local Ollama model name"};
     private readonly TextBox task=new(){PlaceholderText="Inspect, highlight <label>, click <label>, type <text>",Dock=DockStyle.Fill};
     private readonly PictureBox picture=new(){Dock=DockStyle.Fill,SizeMode=PictureBoxSizeMode.Zoom,BackColor=Color.FromArgb(23,30,43)};
     private readonly TextBox history=new(){ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,Dock=DockStyle.Fill,BackColor=Color.White};
@@ -54,10 +54,12 @@ internal sealed partial class PilotForm : Form
         right.Controls.Add(Heading("Live window preview"),0,0);right.Controls.Add(picture,0,1);
         right.Controls.Add(metrics,0,2);right.Controls.Add(Heading("Session activity"),0,3);right.Controls.Add(history,0,4);
         layout.Controls.Add(left,0,0);layout.Controls.Add(right,1,0);Controls.Add(layout);
-        provider.SelectedIndexChanged+=(_,_)=>{
+        provider.SelectedIndexChanged+=(_,_) => {
             model.Enabled=visionEnabled.Enabled=provider.SelectedIndex==1;
             if(!visionEnabled.Enabled)visionEnabled.Checked=false;
+            if(provider.SelectedIndex==1) _ = RefreshModelsAsync();
         };
+        model.Enter+=(_,_)=>_ = RefreshModelsAsync();
         rateLimit.ValueChanged+=(_,_)=>{if(pipeline is {} active)active.MaxRate=(int)rateLimit.Value;};
         ocrEnabled.CheckedChanged+=(_,_)=>ResetOcr();
         visionEnabled.CheckedChanged+=(_,_)=>visionRequest?.Cancel();
@@ -211,7 +213,11 @@ internal sealed partial class PilotForm : Form
                 Log("Report: "+Adaptive.Capabilities(original,grant,DateTimeOffset.UtcNow));
                 return;
             }
-            if (!spoken && visionEnabled.Checked && !task.Text.Trim().Equals("read screen",StringComparison.OrdinalIgnoreCase))
+            // A typed visual-click goal must reach the supervised dynamic route. When the vision option is on
+            // (required for visual grounding), all other typed instructions remain read-only descriptions.
+            bool dynamicVisualGoal = !spoken && VisualGrounding.RoutesToVisualGrounding(
+                selectedMode, dynamicSession != null, grant != null, visionEnabled.Checked, task.Text);
+            if (!spoken && visionEnabled.Checked && !task.Text.Trim().Equals("read screen",StringComparison.OrdinalIgnoreCase) && !dynamicVisualGoal)
             {
                 await DescribeFrameAsync(original, ct);
                 return;

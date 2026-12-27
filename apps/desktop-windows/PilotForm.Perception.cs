@@ -356,6 +356,33 @@ internal sealed partial class PilotForm
         indicator?.Understand(UnifiedPerception.Describe(unifiedState));
     }
 
+    // Lists installed local Ollama models so the exact name never has to be typed from memory.
+    // With one installed model it is selected automatically; the box still accepts a typed name.
+    private async Task RefreshModelsAsync()
+    {
+        if (provider.SelectedIndex != 1) return;
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            string[] names = await OllamaPlanner.InstalledModelsAsync(timeout.Token);
+            if (provider.SelectedIndex != 1) return;
+            string typed = model.Text.Trim();
+            model.BeginUpdate();
+            model.Items.Clear();
+            foreach (string name in names) model.Items.Add(name);
+            model.EndUpdate();
+            if (typed.Length > 0) { if (model.Text != typed) model.Text = typed; }
+            else if (names.Length == 1) { model.SelectedIndex = 0; typed = names[0]; }
+            Log(names.Length == 0
+                ? "No local Ollama models found. Install a model with Ollama first."
+                : typed.Length > 0
+                    ? $"Local Ollama models: {string.Join(", ", names)}."
+                    : $"Local Ollama models: {string.Join(", ", names)}. Choose one or type its exact name.");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Log("Could not list local Ollama models: " + ex.Message); }
+    }
+
     private async Task WarmupModelAsync()
     {
         if (provider.SelectedIndex != 1 || string.IsNullOrWhiteSpace(model.Text)) return;

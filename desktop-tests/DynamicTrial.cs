@@ -217,6 +217,7 @@ internal static class DynamicTrial
 
             var frameSession = Guid.NewGuid();
             long frameCounter = 0;
+            bool overlayVisible = false;
             async Task<FreshFrame?> Fresh(CancellationToken ct)
             {
                 var obs = await Desktop.ObserveAsync(window, ct);
@@ -227,7 +228,8 @@ internal static class DynamicTrial
                 using var stream = new MemoryStream();
                 bitmap.Save(stream, ImageFormat.Png);
                 var info = Desktop.FrameGeometry(window, frameSession, ++frameCounter, DateTimeOffset.UtcNow, bounds.Width, bounds.Height);
-                return new FreshFrame(info, 1, stream.ToArray());
+                // Like the app's pixel hash, a visible guidance outline changes the frame revision.
+                return new FreshFrame(info, overlayVisible ? 2 : 1, stream.ToArray());
             }
 
             var engine = new VisualGroundingEngine();
@@ -241,7 +243,11 @@ internal static class DynamicTrial
                     return Task.FromResult(true);
                 },
                 () => Desktop.IsCurrent(window) || Desktop.RestoreFocus(window),
-                proposal => { if (proposal != null) Console.WriteLine($"  [Overlay] target region {proposal.WindowRegion}"); },
+                proposal =>
+                {
+                    overlayVisible = proposal != null;
+                    if (proposal != null) Console.WriteLine($"  [Overlay] target region {proposal.WindowRegion}");
+                },
                 (state, message) => Console.WriteLine($"  [{state}] {message}"),
                 CancellationToken.None);
             Console.WriteLine($"  Result: {result.Status} — {result.Detail} · vision {result.VisionMs:F0} ms · approval {result.ApprovalMs:F0} ms · dispatch {result.DispatchMs:F0} ms · verify {result.VerificationMs:F0} ms · total {result.TotalMs:F0} ms");

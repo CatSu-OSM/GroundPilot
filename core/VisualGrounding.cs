@@ -59,6 +59,27 @@ public static class VisualGrounding
 
     public static bool IsRestrictedDescription(string? description) => IsRestrictedText(description);
 
+    // Typed objective prefix that selects supervised visual grounding instead of a read-only description.
+    public const string VisualClickPrefix = "visually click ";
+
+    public static bool IsVisualClickObjective(string? text) =>
+        text is not null && text.TrimStart().StartsWith(VisualClickPrefix, StringComparison.OrdinalIgnoreCase);
+
+    // A typed visual-click objective reaches supervised visual grounding only when the vision option is on
+    // and an authorized dynamic session is active; every other case stays a read-only description or an error.
+    public static bool RoutesToVisualGrounding(Mode mode, bool hasDynamicSession, bool hasGrant, bool visionChecked, string? objective) =>
+        mode == Mode.Supervised && hasDynamicSession && !hasGrant && visionChecked && IsVisualClickObjective(objective);
+
+    // Pixels hashed for frame-change detection: the visible frame inside the transparent window-frame
+    // margins, minus a corner margin that also excludes rounded-corner cut-outs. Null when too small.
+    public static PixelRegion? FrameHashArea(int width, int height, int insetLeft, int insetTop, int insetRight, int insetBottom, int cornerMargin)
+    {
+        if (insetLeft < 0 || insetTop < 0 || insetRight < 0 || insetBottom < 0 || cornerMargin < 0) return null;
+        int x = insetLeft + cornerMargin, y = insetTop + cornerMargin;
+        int hashWidth = width - x - insetRight - cornerMargin, hashHeight = height - y - insetBottom - cornerMargin;
+        return hashWidth > 0 && hashHeight > 0 ? new PixelRegion(x, y, hashWidth, hashHeight) : null;
+    }
+
     private static bool IsRestrictedText(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return false;

@@ -475,6 +475,23 @@ Equal(false, VisualGrounding.Validate(vProposal! with { WindowRegion = new Pixel
 Equal(false, VisualGrounding.Validate(vProposal! with { WindowRegion = new PixelRegion(480, 10, 40, 10) }, vgObs, vFrame, 3, true, dynNow).Allowed);
 Equal(false, VisualGrounding.Validate(vProposal! with { Description = "Delete all files button" }, vgObs, vFrame, 3, true, dynNow).Allowed);
 Equal(false, VisualGrounding.Validate(vProposal!, vgObs, vFrame with { Width = 600 }, 3, true, dynNow).Allowed);
+// Typed visual-click objectives bypass the read-only vision description and route to visual grounding.
+Equal(true, VisualGrounding.IsVisualClickObjective("visually click the blue button labeled Canvas Preview Button"));
+Equal(true, VisualGrounding.IsVisualClickObjective("  Visually click the Save icon"));
+Equal(false, VisualGrounding.IsVisualClickObjective("visually clicker button"));
+Equal(false, VisualGrounding.IsVisualClickObjective("click the blue button"));
+Equal(false, VisualGrounding.IsVisualClickObjective(null));
+Equal("visually click ", VisualGrounding.VisualClickPrefix);
+Equal(true, VisualGrounding.RoutesToVisualGrounding(Mode.Supervised, true, false, true, "visually click the blue button"));
+Equal(false, VisualGrounding.RoutesToVisualGrounding(Mode.Supervised, false, false, true, "visually click the blue button"));
+Equal(false, VisualGrounding.RoutesToVisualGrounding(Mode.Supervised, true, true, true, "visually click the blue button"));
+Equal(false, VisualGrounding.RoutesToVisualGrounding(Mode.Supervised, true, false, false, "visually click the blue button"));
+Equal(false, VisualGrounding.RoutesToVisualGrounding(Mode.Copilot, true, false, true, "visually click the blue button"));
+Equal(false, VisualGrounding.RoutesToVisualGrounding(Mode.Supervised, true, false, true, "describe the window"));
+// Frame-change hashing ignores the transparent window-frame margins and rounded corners.
+Equal(new PixelRegion(15, 8, 430, 437), VisualGrounding.FrameHashArea(460, 460, 7, 0, 7, 7, 8));
+Equal<PixelRegion?>(null, VisualGrounding.FrameHashArea(20, 20, 7, 0, 7, 7, 8));
+Equal<PixelRegion?>(null, VisualGrounding.FrameHashArea(460, 460, -1, 0, 0, 0, 8));
 // A harmless description is still rejected when its region overlaps a restricted semantic control.
 Equal(false, VisualGrounding.Validate(vProposal!, dynObs, vFrame, 3, true, dynNow).Allowed);
 // A user may read the overlay for more than ten seconds before approving; the frame must still be fresh.
@@ -524,6 +541,10 @@ var visionConfidence = OllamaPlanner.ParseVision("""{"description":"Run button",
 Equal<double?>(0.85, visionConfidence.Confidence);
 Equal(new PixelRegion(40, 120, 260, 64), visionConfidence.WindowRegion);
 Equal<double?>(null, OllamaPlanner.ParseVision("""{"description":"x","confidence":7}""", vFrame).Confidence);
+// A wrong model name reports the installed names instead of only asking for the exact one.
+Equal("Model not found locally. Use its exact installed name. Installed: qwen3-vl:4b-instruct.", OllamaPlanner.MissingModelMessage(["qwen3-vl:4b-instruct"]));
+Equal("Model not found locally. Use its exact installed name. Installed: alpha:1b, beta:2b.", OllamaPlanner.MissingModelMessage(["alpha:1b", "beta:2b"]));
+Equal("Model not found locally. Use its exact installed name. Installed: none.", OllamaPlanner.MissingModelMessage([]));
 
 Console.WriteLine($"Passed {checks + 1} checks.");
 

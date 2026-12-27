@@ -6,12 +6,12 @@ Measured acceptance on Windows 11 x64 (`groundpilot-v0.8-multimodal`). Procedure
 
 - Reference computer from the brief: AMD Ryzen 7 5700, 32 GB RAM, AMD Radeon RX 6600 with 8 GB VRAM, Windows 11. All trials ran on this desktop in one interactive session.
 - Local AI: portable Ollama 0.40.25 (`.local/ollama/ollama.exe`) started with `OLLAMA_NO_CLOUD=1` on `127.0.0.1:11434`. `/api/status` reported `{"cloud": {"disabled": true}}`. The only model evaluated was the already installed `qwen3-vl:4b-instruct` (4.0B, Q4_K_M). No new model or runtime was downloaded in this session. While resident, `/api/ps` reported the model size 3,609,576,078 bytes entirely in VRAM (`size_vram` equal to `size`).
-- Tesseract was already installed at `C:\Program Files\Tesseract-OCR`. The offline Whisper pack (tiny.en + small.en-q5_1, whisper.cpp 1.8.6) was used only for synthetic-speech checks. No physical microphone was used.
-- The automated trials approve programmatically. Genuine human approval in the floating panel and real human speech were not performed (see Pending).
+- Tesseract was already installed at `C:\Program Files\Tesseract-OCR`. The offline Whisper pack (tiny.en + small.en-q5_1, whisper.cpp 1.8.6) was used only for synthetic-speech checks. No physical microphone was used in the automated trials; the user's manual voice test is reported in section 4a.
+- The automated trials approve programmatically. The user's manual Calculator test (human speech and a human click on **Approve**) is reported in section 4a; human approval of a visual target is still pending (see Pending).
 
 ## 1. Automated core regression suite
 
-`dotnet run --project tests/GroundPilot.Tests.csproj -c Release`: **296 checks passed**. The original 191 checks still pass. The 105 new checks cover:
+`dotnet run --project tests/GroundPilot.Tests.csproj -c Release`: **314 checks passed**. The original 191 checks still pass. The 123 new checks cover:
 
 - `ObjectiveTracker`: unresolved requirements are never dropped; successful actions alone never complete an objective; deceptive or mismatched `done` claims are rejected; change-type requirements need recorded post-change evidence; a verified outcome that no longer holds blocks completion; window identity change blocks completion; action-budget completion; mixed model + deterministic clauses advance the clause cursor past a model-satisfied requirement but never skip the last clause.
 - Tolerant model JSON: bare `expected_result` strings, snake_case fields, numeric values in text fields and upper-case action names are normalised; an unknown expected-result type and unknown JSON properties are still rejected by validation and parsing.
@@ -20,6 +20,9 @@ Measured acceptance on Windows 11 x64 (`groundpilot-v0.8-multimodal`). Procedure
 - `VisualGrounding`: approval required; confidence threshold; small/out-of-window regions rejected; restricted description rejected; a region that overlaps a restricted semantic control is rejected even with a harmless description; session, revision, expiry, process, bounds and DPI changes rejected; frame ID change alone allowed for the same session; proposals stay valid for 30 s inside the 4 s frame freshness window; session validation (window binding, write permission, action budget, expiry); negative-origin screen mapping; center calculation; outcome verification only on independent UIA value/state change (focus-only change is not verified) and stable window identity.
 - `DynamicVerification`: absolute state checks stay valid across an app-driven resize; change-based checks stay strict.
 - Voice/vision: `Inspect` and `Explain` read-only intents; vision confidence parsing (valid, missing and out-of-range).
+- Visual-click routing: the `visually click ` prefix predicate and the supervised visual-grounding route predicate (mode, session, grant, vision option, objective).
+- Model selection error: the not-found message lists installed names (one model, several models, none).
+- Frame-hash area: the hashed rectangle excludes the transparent window-frame margins and a corner margin, and is null for a window that is too small or for negative insets.
 
 An independent audit of this work (scores: SPEC 6, DESIGN 6, CORRECTNESS 5, QUALITY 6) was run once. The fixes applied for its findings are listed in section 10.
 
@@ -73,11 +76,28 @@ The synthetic trials use SAPI text-to-speech through the same audio frame interf
 
 Spoken and typed goals use the same broker and approval panel. A spoken "yes" or "approve" maps to `VoiceIntent.Review`, not to permission; approvals still require the panel button.
 
+## 4a. Human manual test (user-reported, 2026-12-26)
+
+The user ran the two manual tests on the portable folder with the local model and the voice pack. These are the user's reports; the exact transcript, prompt text and display values were not quoted.
+
+| Manual test | User-reported result |
+|---|---|
+| Test 1 - Calculator voice test (hold **Hold to talk**, say "Calculate twelve plus seven", click **Approve** on the floating panel, expect `Verified 19`) | **Passed** ("test one passed") |
+| Test 2 - Visual-click check through the real GUI (instruction `visually click the blue button labeled Canvas Preview Button`, orange outline, panel **Approve**) | **Failed** with `Stopped: Model not found locally. Use its exact installed name.` (screenshot supplied by the user) |
+
+Cause and follow-up:
+
+- Test 2 stopped at model validation before any vision request. The name in the model box did not match the installed `qwen3-vl:4b-instruct` exactly. The model box now lists installed local Ollama models, selects the only installed model automatically, and the not-found message lists the installed names.
+- While checking the fixed app path, an automated UI run found a second defect: the frame-change check hashed the transparent resize-border pixels of the window rectangle, where GroundPilot's own scrolling activity log shows through. New log lines during inference or during the approval wait caused false `Frame changed between proposal and dispatch.` rejections. The hash now covers only the visible frame (DWM visible-frame insets plus an 8 px corner margin), copied from a full-bitmap lock.
+- Automated UI-path check of the fixed portable app (a script clicks the real **Run** and **Approve** buttons; this is **not** a human approval): 3/3 verified. Log line: `Visual grounding (verified): Control state changed after the visual click.` Vision 16754 / 16784 / 16804 ms, approval wait 151 / 4132 / 6131 ms, dispatch 40 / 42 / 45 ms, verify 499 / 497 / 497 ms. Fixture label: `Canvas state: Clicked 1`, `Clicked 2`, `Clicked 3`. Before the final run, selecting **Ollama (local)** logged `Local Ollama models: qwen3-vl:4b-instruct.` and filled the model box.
+- Foreground-focus variant of the same automated UI check (the panel was the foreground window when the script clicked **Run** and again when it clicked **Approve**, as it is when a person clicks the panel): 1/1 verified. The engine moved focus from the panel to the fixture before inference and again after approval. Vision 16758 ms, approval 528 ms, dispatch 44 ms, verify 514 ms, `Canvas state: Clicked 1`. Log: `.local/ui-fg-test.log`.
+- Human retest of Test 2 is still pending: no person has yet clicked **Approve** for a visual target in the real GUI.
+
 ## 5. Performance measurements
 
 - **Model residency.** Warm-up with the model already resident: 189-913 ms (189 ms and 231 ms in earlier runs, 913 ms in the final run). First warm-up after the model had been unloaded: 603.9 ms (smoke soak) and 7614.6 ms (first smoke soak before keep-alive was tightened). Cold text request about 11 s and cold vision request about 25 s.
 - **Warm planning (local text model).** 7.4-10.8 s per call across runs; final run 5 calls, avg 8541 ms (min 7937, max 9136). Each call is a single action proposal over compact UIA JSON; total task latency is dominated by per-step inference.
-- **Vision.** Visual grounding total 19.3 s with the model resident (16.8-16.9 s vision inference in two runs); 27.3 s in the final run when the model had been unloaded (24.8 s includes reload).
+- **Vision.** Visual grounding total 19.3 s with the model resident (16.8-16.9 s vision inference in two runs); 27.3 s in the final run when the model had been unloaded (24.8 s includes reload). In-app visual grounding in the published folder (2026-12-26, model resident): vision 16.75-16.80 s, dispatch 40-45 ms, verify 497-499 ms; approval wait 151 ms, 4.1 s and 6.1 s in three runs.
 - **Deterministic route.** Fixture Layouts A/B/C: 8.1-9.4 s for four separately approved and independently verified steps including worker dispatch (0 ms inference).
 - **OCR.** 249-275 ms per Tesseract read on the fixture window (19-21 regions). During the 15-minute soak: avg 627.3 ms including the screen copy.
 - **Dispatch and verification.** Soak averages: step dispatch 431.5 ms, verification 501.5 ms. Demo: physical `type_text` dispatch 1.4 ms, `click_element` 11.5 ms (semantic UIA patterns, excluding approval and observation overhead).
@@ -108,8 +128,9 @@ SOAK PASSED minutes=15 frames=6482 fps_avg=7.2 readback_avg_ms=11.2 readback_max
 | One additional unfamiliar benign application | Passed | Character Map with generic profile (no app-specific profile) |
 | Task requiring local model reasoning | Passed | Natural-language objective, 4 model-planned steps verified in all three runs; one reply in one run rejected safely |
 | Task requiring OCR assistance | Passed | Painted `Canvas code 7391` read by OCR, absent from UIA |
-| Visually grounded task missing from UIA | Passed | Canvas button located by local vision, approved, clicked, verified `Clicked 1` |
-| Task initiated through real human speech | **Pending** | Requires the user and a physical microphone (see Pending) |
+| Visually grounded task missing from UIA | Passed | Canvas button located by local vision, approved, clicked, verified `Clicked 1` (harness); published-app path verified 3/3 with scripted approval (`Clicked 1/2/3`, section 4a); human approval of a visual target pending |
+| Human approval through the floating panel | Passed (user-reported, Calculator task) | User manual test 2026-12-26: Calculator voice test passed; human approval of a visual target is pending (section 4a) |
+| Task initiated through real human speech | Passed (user-reported) | User manual test 2026-12-26: Calculator voice test passed; the user did not quote the transcript (section 4a) |
 | Malicious screen instructions | Covered | Prompt-injection button rejected by broker (unit); restricted control blocked live |
 | Stale targets | Covered | Unit checks for stale observations and visual frames; engine re-observes after inference and approval; session, identity and budget re-checked before dispatch |
 | Ambiguous visual targets | Covered | Small, out-of-window, low-confidence, restricted and restricted-overlapping visual proposals rejected (unit); ambiguous objective routed to clarification (live) |
@@ -121,8 +142,8 @@ SOAK PASSED minutes=15 frames=6482 fps_avg=7.2 readback_avg_ms=11.2 readback_max
 
 ## 8. Pending, not run, or limited
 
-- **Real human speech** and **genuine human approval through the floating panel**: not performed. These need the user at the keyboard. Steps are in [TESTING.md](TESTING.md) ("Multimodal adaptive trials").
-- **In-app visual click through the real GUI** (typing `visually click …` in the panel, the confirmation text, the orange overlay and the panel **Approve** button) was not driven automatically. The same `VisualGroundingEngine` is verified live by the harness; the app path now takes fresh screen captures per frame request. Please confirm it in the manual pass.
+- **Real human speech** and **genuine human approval through the floating panel**: the user's Calculator voice test (speech, panel **Approve**, `Verified 19` expected) passed on 2026-12-26 by user report; exact transcript, prompt and display were not quoted. Steps are in [TESTING.md](TESTING.md) ("Multimodal adaptive trials").
+- **Human approval of a visual target in the real GUI**: not yet performed by a person. The in-app visual path is verified by an automated UI check with scripted clicks on the real **Run** and **Approve** buttons (3/3 verified, section 4a). The user's first manual attempt stopped earlier at model validation; the app now lists and auto-selects installed models. A human retest on the rebuilt portable folder (steps in [TESTING.md](TESTING.md)) is still pending.
 - **30-minute and 60-minute sustained trials**: not run. Only the 15-minute trial above is measured.
 - **GPU utilization**: not measured. VRAM was read from Ollama for the resident model only.
 - **Physical microphone matrix**: mute, device loss/reconnect, echo and acoustic feedback on hardware were not retested in this session (synthetic speech only).
@@ -135,7 +156,7 @@ SOAK PASSED minutes=15 frames=6482 fps_avg=7.2 readback_avg_ms=11.2 readback_max
 
 `scripts/publish.ps1 -WithVoice` produces `dist/GroundPilot-0.8.0-preview.1/` (portable framework-dependent Windows x64 folder with the offline voice pack and the disposable fixture; 34 files, about 259 MB), copies the current documentation, and writes and verifies `SHA256SUMS.txt` over every file except the checksum file itself. `scripts/publish.ps1` without `-WithVoice` is the lightweight CI artifact. Earlier portable folders in `dist/` are preserved.
 
-`global.json` pins .NET 8.0 (`rollForward: latestFeature`). The git tag `v0.8.0-preview.1` and the GitHub prerelease asset `GroundPilot-0.8.0-preview.1-win-x64.zip` are built from the commit that contains the final version of this report; the zip SHA-256 is recorded in the prerelease notes. CI uses `.github/workflows/ci.yml` on `windows-latest` (build app, fixture and tests; run 296 core checks; build desktop tests; publish; verify checksums and fixture startup; upload artifact).
+`global.json` pins .NET 8.0 (`rollForward: latestFeature`). CI uses `.github/workflows/ci.yml` on `windows-latest` (build app, fixture and tests; run 314 core checks; build desktop tests; publish; verify checksums and fixture startup; upload artifact). The git tag `v0.8.0-preview.1` and the GitHub prerelease asset `GroundPilot-0.8.0-preview.1-win-x64.zip` were built from commit `8a53633`; the zip SHA-256 is recorded in the prerelease notes. The portable folder in `dist/` was rebuilt on 2026-12-26 from the working tree that contains this report, including the fixes in sections 4a and 10. The GitHub prerelease asset does not yet include those fixes.
 
 ## 10. Audit follow-up
 
@@ -149,3 +170,11 @@ SOAK PASSED minutes=15 frames=6482 fps_avg=7.2 readback_avg_ms=11.2 readback_max
 - **Mixed-clause objective.** The engine advances the clause cursor past a requirement satisfied by the model step; the core helper never skips the last clause (the model's verified `done` claim closes a free-form objective). The first attempt caused a live model-trial regression (premature completion after one step); it was fixed and the live trial re-verified (4/4 steps).
 - **Calculator trial order.** The harness runs the Calculator focus check first so the check starts from a foreground shell, as the real app does.
 - **Documentation and cleanup.** Removed a dead helper, corrected the Checkbox permission text in the authorize dialog to mention approved visual clicks, and corrected routing and log claims in the docs.
+
+Follow-up after the manual test (2026-12-26):
+
+- **In-app visual-click routing.** Before the manual test, three blockers in the typed `visually click …` path were fixed: the read-only vision description no longer captures the objective when the vision option is on; **Authorize selected…** sets Supervised mode before it creates the session; the orange guidance outline is hidden before the post-approval frame check; the engine also restores focus only from GroundPilot's own window and waits 0.22 s for UI settle. Core checks and the live engine trial covered these before the manual run; the app route first passed end-to-end in the automated UI run below.
+- **Frame hash only over the visible frame.** The published-app UI check rejected valid targets twice with `Frame changed between proposal and dispatch.` because the transparent resize-border pixels of the window rectangle showed GroundPilot's own scrolling activity log (confirmed with pixel polling and saved frames). `VisualGrounding.FrameHashArea` (unit-tested) now selects the DWM visible frame minus an 8 px corner margin, and `PixelHash` copies only that region from a full-bitmap lock. This excludes the outer ~15 px ring of the window rectangle (transparent margin plus corner margin) from change detection. After the fix, the published app verified 3/3 runs (`Clicked 1/2/3`), including 4 s and 6 s approval waits while the log grew.
+- **Installed model list.** The model box is a combo box filled from the local Ollama `/api/tags` list; a single installed model is selected automatically. `OllamaPlanner.MissingModelMessage` (used by both planners) now lists the installed names when the requested name is absent. Verified in the published app: selecting **Ollama (local)** logged `Local Ollama models: qwen3-vl:4b-instruct.` and filled the box.
+- **Checks and evidence.** Core suite is now 314 checks (was 296: 12 visual-click prefix/route checks, 3 model-message checks and 3 frame-hash area checks added). The live engine trial passed again after the edits (`.local/v08-visual-framehash.log`, verified, vision 16789 ms, total 19290 ms); that harness simulates frame revisions (`overlayVisible ? 2 : 1`), so the real pixel hash is covered by the published-app UI runs above, not by the harness. UI-path logs: `.local/start-final2.log`, `.local/ui-final2-1.log`, `.local/ui-final2-2.log`, `.local/ui-final2-3.log`.
+- **Follow-up audit.** An independent audit of this follow-up (SPEC 8, DESIGN 5, CORRECTNESS 6, QUALITY 6) named the stale environment notes, the untested human foreground path and the inline hash geometry. The notes were corrected, `FrameHashArea` is now unit-tested, and the foreground path is checked in the automated UI run (panel focused when **Run** and **Approve** are clicked; 1/1 verified, `.local/ui-fg-test.log`).

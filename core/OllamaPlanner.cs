@@ -114,6 +114,22 @@ public sealed class OllamaPlanner(string model) : IPlanner
         return body.RootElement.GetProperty("message").GetProperty("content").GetString() ?? "";
     }
 
+    // Names of models installed on the local Ollama server (cloud/remote entries are excluded).
+    public static async Task<string[]> InstalledModelsAsync(CancellationToken ct)
+    {
+        using var status = await Client.GetAsync("api/tags", ct);
+        status.EnsureSuccessStatusCode();
+        using var installed = JsonDocument.Parse(await status.Content.ReadAsStringAsync(ct));
+        return installed.RootElement.GetProperty("models").EnumerateArray()
+            .Where(m => !m.TryGetProperty("remote_model", out var remote) || string.IsNullOrEmpty(remote.GetString()))
+            .Select(m => m.GetProperty("name").GetString() ?? "")
+            .Where(name => name.Length > 0)
+            .ToArray();
+    }
+
+    public static string MissingModelMessage(IReadOnlyCollection<string> installed) =>
+        $"Model not found locally. Use its exact installed name. Installed: {(installed.Count == 0 ? "none" : string.Join(", ", installed))}.";
+
     private async Task RequireLocalAsync(CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(model) || model.Contains("cloud", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Select an installed local model.");
@@ -123,10 +139,8 @@ public sealed class OllamaPlanner(string model) : IPlanner
         if (!settings.RootElement.TryGetProperty("cloud", out var cloud) ||
             !cloud.TryGetProperty("disabled", out var disabled) || disabled.ValueKind != JsonValueKind.True)
             throw new InvalidOperationException("Start Ollama with OLLAMA_NO_CLOUD=1. GroundPilot requires a server reporting cloud disabled.");
-        using var status = await Client.GetAsync("api/tags", ct);
-        status.EnsureSuccessStatusCode();
-        using var installed = JsonDocument.Parse(await status.Content.ReadAsStringAsync(ct));
-        if (!installed.RootElement.GetProperty("models").EnumerateArray().Any(m => m.GetProperty("name").GetString() == model && (!m.TryGetProperty("remote_model", out var remote) || string.IsNullOrEmpty(remote.GetString()))))
-            throw new InvalidOperationException("Model not found locally. Use its exact installed name.");
+        string[] installed = await InstalledModelsAsync(ct);
+        if (!installed.Contains(model))
+            throw new InvalidOperationException(MissingModelMessage(installed));
     }
 }

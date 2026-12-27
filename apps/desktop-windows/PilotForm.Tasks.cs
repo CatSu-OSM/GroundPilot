@@ -184,6 +184,8 @@ internal sealed partial class PilotForm
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
         Stop();
+        // Change the mode before the session exists: the mode handler calls Stop() when a session is present.
+        mode.SelectedIndex = (int)Mode.Supervised;
         var profile = allowWrite.Checked
             ? ProfileRegistry.SupervisedControls("user-authorized-controls", Path.GetFileNameWithoutExtension(exe), exe, family, allowWrite: true)
             : ProfileRegistry.ReadOnlyDefault(exe, family, Path.GetFileNameWithoutExtension(exe) + " (Read-Only)");
@@ -191,7 +193,6 @@ internal sealed partial class PilotForm
             Guid.NewGuid(), profile, target.Handle, target.Process, ownerStart, ownerPid, ownerStart,
             exe, null, DateTimeOffset.UtcNow.AddMinutes(10), (int)count.Value, (int)seconds.Value,
             BatchApproval: false, AllowWrite: allowWrite.Checked);
-        mode.SelectedIndex = (int)Mode.Supervised;
         StartCapture();
         if (!consent) { dynamicSession = null; return; }
         indicator?.Objective(task.Text);
@@ -212,9 +213,9 @@ internal sealed partial class PilotForm
         }
 
         string trimmed = objective.TrimStart();
-        if (trimmed.StartsWith("visually click ", StringComparison.OrdinalIgnoreCase))
+        if (VisualGrounding.IsVisualClickObjective(trimmed))
         {
-            await RunVisualGrounding(window, active, trimmed["visually click ".Length..].Trim(), Restore, token);
+            await RunVisualGrounding(window, active, trimmed[VisualGrounding.VisualClickPrefix.Length..].Trim(), Restore, token);
             return;
         }
 
@@ -274,7 +275,14 @@ internal sealed partial class PilotForm
                     if (obs.Bounds is not { } b) return null;
                     using var bmp = new Bitmap(b.Width, b.Height);
                     using (var g = Graphics.FromImage(bmp)) g.CopyFromScreen(b.X, b.Y, 0, 0, new Size(b.Width, b.Height));
-                    byte[] pixels = PixelHash(bmp);
+                    // Hash only the visible frame: transparent window-frame margins and rounded corners show
+                    // whatever is behind the window (such as GroundPilot's own scrolling log), not the target.
+                    var insets = Desktop.VisibleFrameInsets(window.Handle);
+                    var hashArea = VisualGrounding.FrameHashArea(b.Width, b.Height,
+                        insets.Left, insets.Top, insets.Right, insets.Bottom, CornerMargin);
+                    byte[] pixels = hashArea is { } area
+                        ? PixelHash(bmp, new Rectangle(area.X, area.Y, area.Width, area.Height))
+                        : PixelHash(bmp);
                     if (!pixels.AsSpan().SequenceEqual(lastPixels)) { lastPixels = pixels; frameRevision++; }
                     var info = Desktop.FrameGeometry(window, frameSession, ++frameId, DateTimeOffset.UtcNow, b.Width, b.Height);
                     byte[] png = await Task.Run(() => EncodeVisionImage(bmp, ct), ct);
@@ -303,15 +311,22 @@ internal sealed partial class PilotForm
         finally { outline?.Dispose(); outline = null; }
     }
 
-    private static byte[] PixelHash(Bitmap bitmap)
+    private const int CornerMargin = 8;
+
+    private static byte[] PixelHash(Bitmap bitmap, Rectangle? area = null)
     {
+        var region = area ?? new Rectangle(0, 0, bitmap.Width, bitmap.Height);
+        // Lock the full bitmap and copy only the rows of the selected region. A partial LockBits call
+        // keeps the full-bitmap stride, so reading Stride * region.Height bytes from it overruns the region.
         var data = bitmap.LockBits(new Rectangle(0, 0, bitmap.Width, bitmap.Height),
             System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         try
         {
-            int bytes = Math.Abs(data.Stride) * data.Height;
-            byte[] buffer = new byte[bytes];
-            System.Runtime.InteropServices.Marshal.Copy(data.Scan0, buffer, 0, bytes);
+            int rowBytes = region.Width * 4;
+            byte[] buffer = new byte[rowBytes * region.Height];
+            for (int row = 0; row < region.Height; row++)
+                System.Runtime.InteropServices.Marshal.Copy(
+                    data.Scan0 + (region.Y + row) * data.Stride + region.X * 4, buffer, row * rowBytes, rowBytes);
             return System.Security.Cryptography.SHA256.HashData(buffer);
         }
         finally { bitmap.UnlockBits(data); }

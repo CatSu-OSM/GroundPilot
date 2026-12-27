@@ -118,7 +118,7 @@ Run `dist\GroundPilot-0.8.0-preview.1\GroundPilot.exe`. This is a framework-depe
 - Observe, Guide and Copilot; one structured proposal at a time, visible approval, re-observation and independent permission checks in the broker and in an isolated worker.
 - Supervised visual grounding for custom-drawn controls: overlay, fresh-frame check, approval, hit-tested click and independent UIA verification.
 - Semantic activation/text replacement and hit-tested mouse fallback, guidance outline, in-memory activity, isolated UI Automation workers and temporary input hooks.
-- A disposable multi-layout test fixture (Layouts A–D) and dependency-free automated core checks (296 checks).
+- A disposable multi-layout test fixture (Layouts A–D) and dependency-free automated core checks (314 checks).
 
 See the [v0.8 acceptance report](docs/acceptance-v0.8.md), [v0.7 acceptance report](docs/acceptance-v0.7.md) and [test procedure](docs/TESTING.md) for measured results and remaining release gates.
 
