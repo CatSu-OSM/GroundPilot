@@ -1,5 +1,7 @@
 # Test procedure
 
+For the desktop awareness preview, see the [v0.9 demonstrations and check matrix](acceptance-v0.9.md).
+
 Run the automated core tests with `dotnet run --project tests/GroundPilot.Tests.csproj -c Release`. They cover mode restrictions, approval, identity, freshness, stale targets, password exclusion, cancellation, OCR parsing, physical-pixel coordinate mapping and strict vision responses.
 
 Manual Windows test:
@@ -16,7 +18,7 @@ Manual Windows test:
 11. Resize, minimize, restore and close the target. Verify the preview resizes and handling follows the capture status. Overlap the demo with a nonactivating window with distinct content and inspect the preview for scope isolation.
     Open the target's system menu with Alt+Space, then close it and use **Open demo dialog**. Check the two distinct status messages and verify that capture pauses for the dialog.
 12. Configure a loopback Ollama vision model and enable the separate vision option. With OCR off, ask for the demo code. Repeat and press Ctrl+Shift+F8 before the request finishes, then verify capture clears and no late report appears.
-13. Publish with `./scripts/publish.ps1` and launch `dist/GroundPilot-0.6.0-preview.1/GroundPilot.exe` to check the portable entry point.
+13. Publish with `./scripts/publish.ps1` and launch `dist/GroundPilot-0.9.0-preview.1/GroundPilot.exe` to check the portable entry point.
 
 ## Interactive fixture
 
@@ -24,7 +26,7 @@ Use an isolated, unlocked Windows desktop with no active work. This opt-in test 
 
 ```powershell
 ./scripts/publish.ps1
-$env:GP_TEST_PORTABLE = (Resolve-Path dist/GroundPilot-0.6.0-preview.1/GroundPilot.exe).Path
+$env:GP_TEST_PORTABLE = (Resolve-Path dist/GroundPilot-0.9.0-preview.1/GroundPilot.exe).Path
 dotnet run --project desktop-tests -c Release -- --demo
 ```
 

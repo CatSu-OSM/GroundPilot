@@ -47,10 +47,26 @@ internal sealed partial class PilotForm
     }
     private async void HandleSpeech(CaptureIndicator panel,Transcript transcript)
     {
-        if(!consent || panel!=indicator || !transcript.Final || Selected is not { } window) return;
+        if(!consent || panel!=indicator || !transcript.Final) return;
         var command=VoiceCommands.Parse(transcript);
         if(command.Intent==VoiceIntent.Stop) { Stop(); return; }
         if(command.Intent==VoiceIntent.Mute) { panel.Voice.Mute(); return; }
+        if (IsMultiWindow && transcript.Confidence is not < 0.65 && transcript.Text.Length <= 240 &&
+            !transcript.Text.Any(char.IsControl) &&
+            (DesktopObjective.Parse(transcript.Text) != null || CalculationTransfer.Parse(transcript.Text) != null))
+        {
+            var generation = turn;
+            var lifetime = session.Token;
+            try
+            {
+                while (busy && generation == turn) await Task.Delay(20, lifetime);
+                if (generation == turn && !lifetime.IsCancellationRequested)
+                    await TryDesktopObjectiveAsync(transcript.Text);
+            }
+            catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+            return;
+        }
+        if (Selected is not { } window) return;
         // Questions and "what do you see" are answered read-only from the current perception;
         // they are not permission to act and do not cancel a running task.
         if(command.Intent is VoiceIntent.Explain or VoiceIntent.Inspect)

@@ -23,7 +23,7 @@ internal sealed class CaptureIndicator : Form
     public void Seen(string value) => seen.Text = value;
     public void Understand(string value) => understanding.Text = value.Length > 260 ? value[..260] + "…" : value;
     public void Requirements(string value) => requirements.Text = value.Length > 260 ? value[..260] + "…" : value;
-    public CaptureIndicator(string stopKey, Action stop, Action pause, Action expand, Action<string> submit, Action changed, string application, IAudioCaptureProvider? audio=null)
+    public CaptureIndicator(string stopKey, Action stop, Action pause, Action expand, Action<string> submit, Action changed, string application, IAudioCaptureProvider? audio=null, Action? permissions=null, Action? scope=null)
     {
         Voice=new VoiceBar(audio);
         app.Text=application;
@@ -45,6 +45,8 @@ internal sealed class CaptureIndicator : Form
         }
         panel.Controls.AddRange([Command("Stop", stop), Command("Pause", pause), Command("Revoke", stop), Command("Main", expand), status, app, seen, understanding, requirements, activity, Voice, goal, instruction, run, verifiedOutcome, feedback, approve, reject,
             Command("Replan", () => submit(instruction.Text))]);
+        if (scope != null) panel.Controls.Add(Command("Observation scope", scope));
+        if (permissions != null) panel.Controls.Add(Command("App permissions", permissions));
         foreach (var control in new Control[] {status,app,seen,understanding,requirements,activity,Voice,goal,run,verifiedOutcome,feedback,reject}) panel.SetFlowBreak(control,true);
         Controls.Add(panel);
         instruction.TextChanged += (_,_) => changed();
@@ -52,6 +54,11 @@ internal sealed class CaptureIndicator : Form
         approve.Click += (_,_) => pending?.TrySetResult(true);
         reject.Click += (_,_) => pending?.TrySetResult(false);
         FormClosed += (_,_) => pending?.TrySetResult(false);
+    }
+    public void DesktopContext(string scope, string? active, string authorized)
+    {
+        app.Text = $"{scope}\nActive application: {active ?? "none in observation scope"}\nAuthorized: {(authorized.Length == 0 ? "none" : authorized)}";
+        Voice.RefreshLevel();
     }
     public void Objective(string text)
     {

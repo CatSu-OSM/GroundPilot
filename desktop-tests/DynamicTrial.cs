@@ -249,7 +249,7 @@ internal static class DynamicTrial
                     if (proposal != null) Console.WriteLine($"  [Overlay] target region {proposal.WindowRegion}");
                 },
                 (state, message) => Console.WriteLine($"  [{state}] {message}"),
-                CancellationToken.None);
+                CancellationToken.None, expectedLabel: "Canvas state: Clicked 1");
             Console.WriteLine($"  Result: {result.Status} — {result.Detail} · vision {result.VisionMs:F0} ms · approval {result.ApprovalMs:F0} ms · dispatch {result.DispatchMs:F0} ms · verify {result.VerificationMs:F0} ms · total {result.TotalMs:F0} ms");
             if (!result.Completed)
                 throw new InvalidOperationException($"Visual grounding failed: {result.Status} - {result.Detail}");

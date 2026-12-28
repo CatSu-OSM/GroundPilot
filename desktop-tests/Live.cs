@@ -43,6 +43,11 @@ internal static class Live
             Inference().GetAwaiter().GetResult();
             return;
         }
+        if (args is ["--desktop-observe", var fixture])
+        {
+            DesktopAwarenessTrial.RunAsync(Path.GetFullPath(fixture)).GetAwaiter().GetResult();
+            return;
+        }
         if (args is ["--dynamic"])
         {
             DynamicTrial.RunAll().GetAwaiter().GetResult();

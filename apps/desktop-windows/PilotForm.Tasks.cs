@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using GroundPilot.Core;
 namespace GroundPilot.Windows;
 
@@ -19,6 +20,7 @@ internal sealed partial class PilotForm
     {
         if(opening || busy) return;
         Stop();
+        scopePicker.SelectedIndex = (int)ObservationScope.SelectedWindow;
         opening=true;
         session=new();
         var ct=session.Token;
@@ -139,6 +141,7 @@ internal sealed partial class PilotForm
     private void AuthorizeSelectedWindow()
     {
         if (busy) { Correct(); return; }
+        if (consent && IsMultiWindow) { ReviewDesktopPermissions(); return; }
         if (Selected is not { } target)
         {
             Log("Select a window first.");
@@ -206,16 +209,47 @@ internal sealed partial class PilotForm
 
         bool Restore()
         {
-            if (dynamicSession != active || SelectedMode != Mode.Supervised || !consent) return false;
+            if (dynamicSession?.SessionId != active.SessionId || SelectedMode != Mode.Supervised || !consent) return false;
             if (Desktop.IsCurrent(window)) return true;
             return (Desktop.Foreground == Handle.ToInt64() || Desktop.Foreground == panel.Handle.ToInt64()) &&
                    Desktop.RestoreFocus(window);
         }
 
-        string trimmed = objective.TrimStart();
-        if (VisualGrounding.IsVisualClickObjective(trimmed))
+        string trimmed = objective.Trim();
+        bool explicitVisual = VisualGrounding.IsVisualClickObjective(trimmed);
+        var click = Regex.Match(trimmed,
+            """^(?:visually click|click|press|tap)\s+(.+?)(?:\s+then verify\s+"([^"]{1,120})")?$""",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (explicitVisual && !click.Success) throw new FormatException("Describe one visible target.");
+        if (active.RemainingActions <= 0) throw new UnauthorizedAccessException("The window grant is out of actions.");
+        if (!Restore()) throw new InvalidOperationException("Return to the authorized application.");
+        var latest = await Desktop.ObserveAsync(window, token);
+        bool canUseVision = visionEnabled.Checked && provider.SelectedIndex == 1 && !string.IsNullOrWhiteSpace(model.Text);
+        string targetDescription = click.Groups[1].Value;
+        string? expectedLabel = click.Groups[2].Success ? click.Groups[2].Value : null;
+        string semanticObjective = click.Success ? "click " + targetDescription : trimmed;
+        bool singleClick = click.Success && DynamicPlanner.SplitClauses(semanticObjective).Length == 1;
+        bool semanticTarget = latest.Targets.Any(t => t.Enabled && !t.Password && t.Patterns?.Contains("Invoke") == true &&
+            (targetDescription.Contains(t.Label, StringComparison.OrdinalIgnoreCase) && t.Label.Length > 2));
+        var route = AdaptiveRouter.Select(
+            singleClick && DynamicPlanner.TryPlanSingleClause(semanticObjective, active, latest) != null,
+            provider.SelectedIndex == 1, false, semanticTarget, false, canUseVision, singleClick);
+        void Consume()
         {
-            await RunVisualGrounding(window, active, trimmed[VisualGrounding.VisualClickPrefix.Length..].Trim(), Restore, token);
+            if (IsMultiWindow)
+            {
+                if (followed is not { } desktopWindow || desktopWindow.Window.Handle != window.Handle)
+                    throw new UnauthorizedAccessException("Active application changed.");
+                ConsumeDesktopAction(desktopWindow);
+            }
+            else if (dynamicSession is { } live && live.SessionId == active.SessionId &&
+                live.IsActiveAt(DateTimeOffset.UtcNow) && live.RemainingActions > 0)
+                dynamicSession = live with { ActionsUsed = live.ActionsUsed + 1 };
+            else throw new UnauthorizedAccessException("The operation grant expired or was revoked.");
+        }
+        if (explicitVisual || singleClick && route.Route == RouteKind.VisionModel)
+        {
+            await RunVisualGrounding(window, active, targetDescription, expectedLabel, Restore, Consume, token);
             return;
         }
 
@@ -224,21 +258,21 @@ internal sealed partial class PilotForm
             : null;
 
         var result = await new DynamicTaskEngine().RunAsync(
-            window, active, objective, modelPlanner,
+            window, active with { MaxActions = active.RemainingActions, ActionsUsed = 0 }, objective, modelPlanner,
             () => screenText?.Regions.Take(12).Select(r => r.Text).ToArray(),
             panel.ConfirmAsync, Restore,
             (next, message) => { if (!token.IsCancellationRequested) { phase = next; Log(message); } },
             token,
             requirementUpdate: text => indicator?.Requirements(text),
             onVerified: record => { verifiedActions.Add(record); UpdateUnified(); },
-            metrics: routeMetrics);
+            metrics: routeMetrics, beforeDispatch: Consume);
 
         Log($"Dynamic ({result.Status}): {result.Summary} · total {result.TotalMs:F0} ms (inference {result.TotalInferenceMs:F0} ms, dispatch {result.TotalDispatchMs:F0} ms)");
         Log($"Route metrics · {routeMetrics.Summary()}");
         if (!result.Completed) phase = OperatorState.Failed;
     }
 
-    private async Task RunVisualGrounding(WindowChoice window, AuthorizedSession active, string description, Func<bool> restore, CancellationToken token)
+    private async Task RunVisualGrounding(WindowChoice window, AuthorizedSession active, string description, string? expectedLabel, Func<bool> restore, Action consume, CancellationToken token)
     {
         if (indicator is not { } panel) throw new InvalidOperationException("Floating panel unavailable.");
         if (provider.SelectedIndex != 1 || string.IsNullOrWhiteSpace(model.Text) || !visionEnabled.Checked)
@@ -256,7 +290,12 @@ internal sealed partial class PilotForm
                 _ = outline.Handle;
                 outline.ShowWithoutTakingFocus();
             }
-            catch (Exception ex) { Log("Overlay unavailable: " + ex.Message); }
+            catch
+            {
+                outline?.Dispose();
+                outline = null;
+                throw;
+            }
         }
         // FreshFrame contract: each call returns a new capture timestamped now; Revision changes only when pixels change.
         var frameSession = Guid.NewGuid();
@@ -269,12 +308,9 @@ internal sealed partial class PilotForm
                 window, active, description,
                 async ct =>
                 {
-                    // Static windows can stop producing new WGC frames, so take a fresh screen capture of the window.
-                    if (!Desktop.IsCurrent(window)) return null;
-                    var obs = await Desktop.ObserveAsync(window, ct);
-                    if (obs.Bounds is not { } b) return null;
-                    using var bmp = new Bitmap(b.Width, b.Height);
-                    using (var g = Graphics.FromImage(bmp)) g.CopyFromScreen(b.X, b.Y, 0, 0, new Size(b.Width, b.Height));
+                    using var sample = await CaptureFreshWindowAsync(window, ct);
+                    if (sample?.Info.ScreenBounds is not { } b) return null;
+                    var bmp = sample.Image;
                     // Hash only the visible frame: transparent window-frame margins and rounded corners show
                     // whatever is behind the window (such as GroundPilot's own scrolling log), not the target.
                     var insets = Desktop.VisibleFrameInsets(window.Handle);
@@ -284,7 +320,7 @@ internal sealed partial class PilotForm
                         ? PixelHash(bmp, new Rectangle(area.X, area.Y, area.Width, area.Height))
                         : PixelHash(bmp);
                     if (!pixels.AsSpan().SequenceEqual(lastPixels)) { lastPixels = pixels; frameRevision++; }
-                    var info = Desktop.FrameGeometry(window, frameSession, ++frameId, DateTimeOffset.UtcNow, b.Width, b.Height);
+                    var info = sample.Info with { Session = frameSession, Id = ++frameId };
                     byte[] png = await Task.Run(() => EncodeVisionImage(bmp, ct), ct);
                     return new FreshFrame(info, frameRevision, png);
                 },
@@ -293,22 +329,51 @@ internal sealed partial class PilotForm
                 {
                     string details = $"Visual target · {proposal.Confidence:P0} confidence\n{proposal.Description}\n" +
                                      $"Region: {proposal.WindowRegion.X},{proposal.WindowRegion.Y} {proposal.WindowRegion.Width}×{proposal.WindowRegion.Height}\n" +
+                                     (expectedLabel is null ? "No specific outcome supplied.\n" : $"Verify text: {expectedLabel}\n") +
                                      "Approve one left click at the marked target?";
                     return panel.ConfirmAsync(details, ct);
                 },
                 restore, ShowOverlay,
                 (next, message) => { if (!token.IsCancellationRequested) { phase = next; Log(message); } },
-                token);
+                token, expectedLabel, consume);
+            routeMetrics.Record(RouteKind.VisionModel, result.Completed, result.TotalMs);
             Log($"Visual grounding ({result.Status}): {result.Detail} · vision {result.VisionMs:F0} ms · approval {result.ApprovalMs:F0} ms · dispatch {result.DispatchMs:F0} ms · verify {result.VerificationMs:F0} ms");
             if (result.Completed && result.Proposal is { } target)
             {
-                if (dynamicSession == active) dynamicSession = active with { ActionsUsed = active.ActionsUsed + 1 };
+
                 verifiedActions.Add(new VerifiedActionRecord("visual_click", target.Description, result.Detail, DateTimeOffset.UtcNow));
                 UpdateUnified();
             }
             if (!result.Completed) phase = OperatorState.Failed;
         }
         finally { outline?.Dispose(); outline = null; }
+    }
+
+    private async Task<CapturedFrame?> CaptureFreshWindowAsync(WindowChoice window, CancellationToken token)
+    {
+        if (!Desktop.IsCurrent(window)) return null;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(4));
+        var received = new TaskCompletionSource<CapturedFrame>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var captureTask = screenCapture.RunAsync(window, Guid.NewGuid(), () => 5,
+            sample => { if (!received.TrySetResult(sample)) sample.Dispose(); }, deadline.Token);
+        bool returningSample = false;
+        try
+        {
+            var finished = await Task.WhenAny(received.Task, captureTask).WaitAsync(deadline.Token);
+            if (finished == captureTask) { await captureTask; return null; }
+            token.ThrowIfCancellationRequested();
+            returningSample = true;
+            return await received.Task;
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+        finally
+        {
+            deadline.Cancel();
+            try { await captureTask; }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested) { }
+            if (!returningSample && received.Task.IsCompletedSuccessfully) received.Task.Result.Dispose();
+        }
     }
 
     private const int CornerMargin = 8;

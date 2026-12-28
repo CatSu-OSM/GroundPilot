@@ -1,13 +1,25 @@
-# GroundPilot 0.8.0-preview.1 — multimodal adaptive desktop intelligence
+# GroundPilot 0.9.0-preview.1 — desktop awareness
 
 GroundPilot is a local-first Windows desktop assistant built around the [project blueprint](GroundPilot%20Project%20Blueprint.md). Voice and text share the same supervised workflows and permission broker.
 
-## What is new in 0.8
+## Observe and collaborate across applications
+
+1. In **Observation scope**, choose **Entire desktop**, **Selected monitor**, **Selected application** or **Selected window**, then select **Start capture**. The floating assistant shows the scope and the active application. Switch to the **Displays** preview to see the consented monitors. **Follow active application** updates the active-window preview and its local semantic and OCR context when you change applications.
+2. Ask **What can you see on my desktop?**, **What application am I using?** or **Locate Notepad**. With entire-desktop observation, **Open Calculator** and **Open Notepad** present launch approvals. The Notepad launch creates a disposable document.
+3. In the floating assistant, use **App permissions** to grant supervised interaction for individual windows. Read-only access is the default. Ask **Switch to Notepad**, or **Go back to the previous application**. Activation requires an active destination grant and separate approval.
+4. After launching Calculator and disposable Notepad through the assistant and authorizing both, try **Calculate 12 plus 7 and copy the result into this disposable document**. The assistant reads the integer from Calculator and writes it into the disposable document through the existing verified task workflow. This uses semantic text retrieval and leaves the Windows clipboard untouched.
+5. With local Ollama vision enabled and an authorized Layout D fixture, try `Click the blue Canvas Preview Button then verify "Canvas state: Clicked 1"`. Review the region and approve the click. If the expected text cannot be independently confirmed, the panel reports uncertainty.
+
+Use **Stop** or the displayed emergency shortcut to revoke observation and interaction. **Observation scope** and **App permissions** are available from the floating assistant. Changing observation scope starts a new consent session.
+
+See the [v0.9 acceptance report](docs/acceptance-v0.9.md) and the [release procedure](docs/releasing.md).
+
+## Multimodal foundation from 0.8
 
 - **Unified perception.** `UnifiedPerception` combines UI Automation controls, local OCR text, optional vision observations and recently verified actions into one timestamped state with source confidence. Semantic (UIA) facts win when available; OCR, vision and established facts stay labeled as such. The floating panel shows what GroundPilot understands and which requirements are outstanding.
-- **Adaptive routing.** `AdaptiveRouter` selects the cheapest available route: deterministic fast-path, the local text model (with OCR text supplied as context when OCR is enabled), or user clarification when no safe supported operation exists. Route names, success counts and latency are logged per step. Visual tasks use the dedicated visual-grounding path below.
+- **Adaptive routing.** `AdaptiveRouter` selects the cheapest available route: deterministic fast-path, the local text model (with OCR text supplied as context when OCR is enabled), or user clarification when no safe supported operation exists. Route names, success counts and latency are logged per step. Single-target click requests can invoke the supervised visual-grounding path when semantic grounding is unavailable.
 - **Local model reasoning.** With a local Ollama model selected (for example `qwen3-vl:4b-instruct`), free-form objectives are planned one validated action at a time. The engine re-observes after slow inference and after human approval, never completes an objective with unresolved requirements, and independently verifies every outcome. Unavailable models fail cleanly without dispatch. Leaving the model field warms the model; keep-alive defaults to 5 minutes (`GROUNDPILOT_KEEP_ALIVE`).
-- **Safe visual grounding.** In an authorized write session, an objective that starts with `visually click <description>` (for example `visually click the blue button labeled Canvas Preview Button`) asks the local vision model to locate a visible control that is missing from UI Automation. The proposed region is drawn on a non-activating overlay and needs explicit approval within 30 seconds. Dispatch re-checks a fresh frame, the frame session and revision, window identity, executable identity, session expiry and action budget, geometry, hit testing and human input; the result is verified independently in UI Automation. Low-confidence, ambiguous, restricted, restricted-overlapping or stale targets are rejected.
+- **Safe visual grounding.** In an authorized write session, a single-target click objective (including the explicit `visually click <description>` form) asks the local vision model to locate a visible control that is missing from UI Automation. The proposed region is drawn on a non-activating overlay and needs explicit approval within 30 seconds. Dispatch re-checks a fresh frame, the frame session and revision, window identity, executable identity, session expiry and action budget, geometry, hit testing and human input; the result is verified independently in UI Automation. Low-confidence, ambiguous, restricted, restricted-overlapping or stale targets are rejected.
 - **Fixture Layout D** (`--layout D`) adds a custom-drawn canvas button and painted text that UI Automation cannot see, for OCR and visual-grounding trials.
 - **Live trials.** `desktop-tests` adds `--dynamic` trials for Layout D OCR, supervised visual grounding and local model reasoning, plus a `--soak <minutes>` sustained trial that measures capture FPS, UIA, OCR, task dispatch/verification latency, memory, CPU and cancellation latency.
 
@@ -34,7 +46,7 @@ The new task reader reuses an isolated process for reads. Execution still uses s
 
 ## Try voice
 
-Use the voice-enabled portable folder or build it with `.\scripts\publish.ps1 -WithVoice`. First setup downloads and checks the local CPU engine and two English models. Keep the entire folder together. Allow about 1 GB free for setup and extraction. Normal launches do not download models. The lightweight CI artifact needs `.\scripts\install-voice.ps1 -Destination <extracted-folder>` from this checkout. A manual Actions run bundles the pack.
+Use the voice-enabled portable folder or build it with `.\scripts\publish.ps1 -WithVoice`. First setup downloads and checks the local CPU engine and two English models. Keep the entire folder together. Allow about 1 GB free for setup and extraction. Normal launches do not download models. The lightweight CI artifact needs `.\scripts\install-voice.ps1 -Destination <extracted-folder>` from this checkout. Use the download option only when you want to install local speech models.
 
 1. Open **Calculator** in GroundPilot. Activate the new calculator and review **Grant and capture**. This grants no microphone access.
 2. On the floating panel hold **Hold to talk** with the mouse or focused Space. Wait for **Mic ON**, say “Calculate twelve plus seven” and release. Windows must allow desktop microphone access. A pause can end the turn before release.

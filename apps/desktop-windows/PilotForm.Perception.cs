@@ -34,7 +34,7 @@ internal sealed partial class PilotForm
     private long visionRevision = -1;
     private string lastVisionInstruction = "";
 
-    private void StartPerception(WindowChoice window)
+    private void StartPerception(WindowChoice window, CancellationToken token)
     {
         var active = new VisualPipeline { MaxRate = (int)rateLimit.Value };
         pipeline = active;
@@ -44,7 +44,6 @@ internal sealed partial class PilotForm
         process.Refresh();
         lastCpu = process.TotalProcessorTime;
         nextInspection = nextOcr = default;
-        var token = session.Token;
         _ = CaptureUntilStoppedAsync(window, active, Guid.NewGuid(), token);
     }
 
@@ -54,7 +53,7 @@ internal sealed partial class PilotForm
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception exception) when (!token.IsCancellationRequested)
         {
-            Stop();
+            if (IsMultiWindow) BindContext(null); else Stop();
             status.Text = "Capture failed: " + exception.Message;
             Log(status.Text);
         }
@@ -107,11 +106,12 @@ internal sealed partial class PilotForm
             Log("Application permission expired.");
             return;
         }
+        var contextToken = contextLifetime?.Token ?? session.Token;
         bool foreground = Desktop.IsCurrent(window);
         if (busy && phase == OperatorState.AwaitingApproval && !foreground &&
             Desktop.Foreground != Handle.ToInt64() && Desktop.Foreground != indicator?.Handle.ToInt64())
         {
-            Stop();
+            if (IsMultiWindow) Correct(); else Stop();
             Log("Approval cancelled because another window took focus.");
             return;
         }
@@ -150,13 +150,13 @@ internal sealed partial class PilotForm
         if (foreground && !busy)
         {
             if (!reading && now >= nextInspection)
-                _ = InspectAccessibilityAsync(window, session.Token);
+                _ = InspectAccessibilityAsync(window, contextToken);
             if (ocrEnabled.Checked && ocrRequest is null && lastOcrRevision != revision &&
                 now >= nextOcr && frame is { } info && picture.Image is Bitmap image)
-                _ = RecognizeAsync(new Bitmap(image), info, revision, session.Token);
+                _ = RecognizeAsync(new Bitmap(image), info, revision, contextToken);
         }
         if (!busy)
-            status.Text = foreground ? "CAPTURE ON — " + (frame is null ? "waiting for a frame" : "selected window")
+            status.Text = IsMultiWindow ? "CAPTURE ON — " + ScopeName() : foreground ? "CAPTURE ON — " + (frame is null ? "waiting for a frame" : "selected window")
                 : "CAPTURE ON — paused while target is not foreground";
         if (now - lastMetrics >= TimeSpan.FromSeconds(1))
         {

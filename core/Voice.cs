@@ -46,7 +46,7 @@ public static class VoiceCommands
         if(!input.Final || input.Text.Length>240) return new(VoiceIntent.Review);
         string text=input.Text.Trim().TrimEnd('.','!','?').Trim();
         string lower=text.ToLowerInvariant();
-        if(lower is "stop" or "stop now" or "emergency stop") return new(VoiceIntent.Stop);
+        if(lower is "stop" or "stop now" or "stop what you are doing" or "stop what you're doing" or "emergency stop") return new(VoiceIntent.Stop);
         if(lower is "pause" or "cancel" or "cancel that" or "never mind") return new(VoiceIntent.Pause);
         if(lower is "mute" or "stop listening") return new(VoiceIntent.Mute);
         if(input.Confidence is <0.65 || text.Any(char.IsControl)) return new(VoiceIntent.Review);

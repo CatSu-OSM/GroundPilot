@@ -1,6 +1,6 @@
 # Roadmap
 
-The blueprint remains the source of truth for the full MVP. The current development build is 0.8.0-preview.1.
+The blueprint remains the source of truth for the full MVP. The current development build is 0.9.0-preview.1.
 
 | Milestone | Status |
 |---|---|
@@ -15,7 +15,9 @@ The blueprint remains the source of truth for the full MVP. The current developm
 | Local visual understanding | Opt-in Ollama vision with read-only reports and bounded preview annotations |
 | Isolated UIA worker, focus return, keyboard, pointer and panel | Supervised workspace preview |
 | Notepad, Explorer and Calculator | Scoped supervised preview |
-| Multi-display, hardware interruption, localization and longer task trials | Open release gates |
+| Desktop observation, window discovery, follow active and approved app switching | Preview implementation. Multi-display, mixed-DPI and interactive acceptance pending |
+| Cross-application calculation transfer | Scoped Calculator and disposable Notepad workflow. Broader multi-app planning and general supervised clipboard transfer remain open |
+| Hardware interruption, localization and longer task trials | Open release gates |
 | Real-time voice with supervised task execution | [Voice preview](docs/acceptance-v0.5.md) with synthetic replay and level-only microphone testing |
 
 Next validate human speech, feedback and hardware interruption, measure sustained load and shorten inference startup. Broader application understanding and planning depend on retaining explicit grants, bounded tasks and independent verification.

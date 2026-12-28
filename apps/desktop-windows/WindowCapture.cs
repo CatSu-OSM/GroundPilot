@@ -47,18 +47,34 @@ internal sealed unsafe class WindowCapture : IScreenCaptureProvider
                 continue;
             }
             Desktop.RequireOrdinaryWindow(window);
-            try { Capture(window, sessionId, frameRate, onFrame, ref frameId, ct); }
+            try { Capture((nint)window.Handle, false, frameRate, onFrame, ref frameId,
+                (id, at, width, height) => Desktop.FrameGeometry(window, sessionId, id, at, width, height),
+                () => CheckScope(window, ct), ct); }
             catch (ForegroundLostException) { }
         }
     }, ct, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
-    private static void Capture(WindowChoice window, Guid sessionId, Func<int> frameRate,
-        Action<CapturedFrame> onFrame, ref long frameId, CancellationToken ct)
+    public Task RunMonitorAsync(DisplayChoice display, Func<int> frameRate,
+        Action<CapturedFrame> onFrame, CancellationToken ct) => Task.Factory.StartNew(() =>
     {
-        CheckScope(window, ct);
+        long frameId = 0;
+        var sessionId = Guid.NewGuid();
+        Capture(display.Handle, true, frameRate, onFrame, ref frameId,
+            (id, at, width, height) => new(sessionId, id, at, width, height, display.Dpi,
+                width == display.Bounds.Width && height == display.Bounds.Height
+                    ? new PixelRegion(display.Bounds.X, display.Bounds.Y, width, height) : null),
+            ct.ThrowIfCancellationRequested, ct);
+    }, ct, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+    private static void Capture(nint target, bool monitor, Func<int> frameRate,
+        Action<CapturedFrame> onFrame, ref long frameId,
+        Func<long, DateTimeOffset, int, int, FrameInfo> geometryFor, Action checkScope, CancellationToken ct)
+    {
+        checkScope();
         Check(RoInitialize(1), "Initialize Windows Runtime"); // MTA on worker
         nint support=0, factory=0, item=0, device=0, context=0, dxgi=0, inspectable=0, winDevice=0,
-            poolFactory=0, pool=0, session=0, cursor=0, frame=0;
+            poolFactory=0, pool=0, session=0, cursor=0, frame=0, staging=0;
+        TextureDesc stagingDesc = default;
         try
         {
             support=Factory("Windows.Graphics.Capture.GraphicsCaptureSession",SessionStatics);
@@ -67,11 +83,11 @@ internal sealed unsafe class WindowCapture : IScreenCaptureProvider
             if(supported==0)throw new InvalidOperationException("Windows Graphics Capture is not supported on this desktop.");
             factory=Factory("Windows.Graphics.Capture.GraphicsCaptureItem",ItemInterop);
             Guid itemId=CaptureItem;
-            Check(((delegate* unmanaged[Stdcall]<nint,nint,Guid*,nint*,int>)Slot(factory,3))(factory,(nint)window.Handle,&itemId,&item),"Create window capture item");
+            Check(((delegate* unmanaged[Stdcall]<nint,nint,Guid*,nint*,int>)Slot(factory,monitor ? 4 : 3))(factory,target,&itemId,&item),"Create capture item");
             SizeInt32 size=default;
             Check(((delegate* unmanaged[Stdcall]<nint,SizeInt32*,int>)Slot(item,7))(item,&size),"Read capture item size");
             ValidateSize(size);
-            CheckScope(window,ct);
+            checkScope();
             int hr=D3D11CreateDevice(0,1,0,0x20,0,0,7,out device,out _,out context);
             if(hr<0)
             {
@@ -88,14 +104,14 @@ internal sealed unsafe class WindowCapture : IScreenCaptureProvider
             // Keep Windows' normal capture border; omit the optional system cursor.
             if(TryQuery(session,CursorControl,out cursor))
                 Check(((delegate* unmanaged[Stdcall]<nint,byte,int>)Slot(cursor,7))(cursor,0),"Disable cursor capture");
-            CheckScope(window,ct);
+            checkScope();
             Check(((delegate* unmanaged[Stdcall]<nint,int>)Slot(session,6))(session),"Start capture");
             var clock = Stopwatch.StartNew();
             long lastFrame = -1000;
             long lastArrival = 0;
             while (true)
             {
-                CheckScope(window, ct);
+                checkScope();
                 int interval = 1000 / Math.Clamp(frameRate(), 5, 30);
                 if (clock.ElapsedMilliseconds - lastFrame < interval)
                 {
@@ -137,13 +153,13 @@ internal sealed unsafe class WindowCapture : IScreenCaptureProvider
                 double? compositorDelay = timingResult >= 0 && systemRelativeTicks > 0 && elapsed is >= 0 and < 10000 ? elapsed : null;
                 if (compositorDelay is { } delay) at = at.AddMilliseconds(-delay);
                 var readback = Stopwatch.StartNew();
-                var geometry = Desktop.FrameGeometry(window, sessionId, ++frameId, at, size.Width, size.Height);
-                var image = ReadPixels(device,context,frame,window,ct);
+                var geometry = geometryFor(++frameId, at, size.Width, size.Height);
+                var image = ReadPixels(device, context, frame, ref staging, ref stagingDesc, checkScope, ct);
                 CloseAndRelease(ref frame);
                 try
                 {
-                    CheckScope(window, ct);
-                    if (geometry == Desktop.FrameGeometry(window, sessionId, frameId, at, size.Width, size.Height))
+                    checkScope();
+                    if (geometry == geometryFor(frameId, at, size.Width, size.Height))
                         onFrame(new CapturedFrame(image, geometry, readback.Elapsed.TotalMilliseconds, compositorDelay));
                     else image.Dispose();
                 }
@@ -157,13 +173,13 @@ internal sealed unsafe class WindowCapture : IScreenCaptureProvider
             CloseAndRelease(ref session);
             CloseAndRelease(ref pool);
             Release(ref cursor); Release(ref poolFactory);Release(ref winDevice);Release(ref inspectable);
-            Release(ref dxgi);Release(ref context);Release(ref device);Release(ref item);Release(ref factory);Release(ref support);
+            Release(ref staging);Release(ref dxgi);Release(ref context);Release(ref device);Release(ref item);Release(ref factory);Release(ref support);
             RoUninitialize();
         }
     }
-    private static Bitmap ReadPixels(nint device,nint context,nint frame,WindowChoice window,CancellationToken ct)
+    private static Bitmap ReadPixels(nint device,nint context,nint frame, ref nint staging, ref TextureDesc stagingDesc, Action checkScope, CancellationToken ct)
     {
-        nint surface=0,access=0,texture=0,staging=0;
+        nint surface=0,access=0,texture=0;
         bool mapped=false;
         try
         {
@@ -182,13 +198,22 @@ internal sealed unsafe class WindowCapture : IScreenCaptureProvider
                 throw new InvalidOperationException("Unexpected capture texture; retry if the target was resized.");
             desc.Usage=3; // D3D11_USAGE_STAGING
             desc.BindFlags=0;desc.CpuAccess=0x20000;desc.MiscFlags=0; // D3D11_CPU_ACCESS_READ
-            Check(((delegate* unmanaged[Stdcall]<nint,TextureDesc*,nint,nint*,int>)Slot(device,5))(device,&desc,0,&staging),"Create staging texture");
+            if (staging == 0 || stagingDesc.Width != desc.Width || stagingDesc.Height != desc.Height)
+            {
+                Release(ref staging);
+                nint replacement = 0;
+                int hr = ((delegate* unmanaged[Stdcall]<nint,TextureDesc*,nint,nint*,int>)Slot(device,5))
+                    (device, &desc, 0, &replacement);
+                staging = replacement;
+                Check(hr, "Create staging texture");
+                stagingDesc = desc;
+            }
             ((delegate* unmanaged[Stdcall]<nint,nint,nint,void>)Slot(context,47))(context,staging,texture);
             var clock=Stopwatch.StartNew();
             MappedResource map=default;
             while(true)
             {
-                CheckScope(window,ct);
+                checkScope();
                 int hr=((delegate* unmanaged[Stdcall]<nint,nint,uint,uint,uint,MappedResource*,int>)Slot(context,14))(context,staging,0,1,0x100000,&map);
                 if(hr!=StillDrawing){Check(hr,"Map staging texture");mapped=true;break;}
                 if(clock.ElapsedMilliseconds>500)throw new TimeoutException("GPU readback timed out.");
@@ -205,7 +230,7 @@ internal sealed unsafe class WindowCapture : IScreenCaptureProvider
                     if(Math.Abs((long)data.Stride)<rowBytes)throw new InvalidOperationException("Invalid bitmap stride.");
                     for(int y=0;y<content.Height;y++)
                     {
-                        if((y&31)==0)CheckScope(window,ct);
+                        if((y&31)==0)checkScope();
                         Buffer.MemoryCopy((byte*)map.Data+(long)y*map.RowPitch,(byte*)data.Scan0+(long)y*data.Stride,Math.Abs((long)data.Stride),rowBytes);
                     }
                 }
@@ -217,7 +242,7 @@ internal sealed unsafe class WindowCapture : IScreenCaptureProvider
         finally
         {
             if(mapped)((delegate* unmanaged[Stdcall]<nint,nint,uint,void>)Slot(context,15))(context,staging,0);
-            Release(ref staging);Release(ref texture);Release(ref access);Release(ref surface);
+            Release(ref texture);Release(ref access);Release(ref surface);
         }
     }
     private static void CheckScope(WindowChoice w,CancellationToken ct)

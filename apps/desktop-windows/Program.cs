@@ -5,6 +5,7 @@ internal static class Program
     {
         if(args is ["--tiny" or "--small"]) { try { ResidentSpeech.Serve(args[0]=="--tiny"); } catch { Environment.ExitCode=1; } return; }
         ApplicationConfiguration.Initialize();
+        if (args is ["--smoke-test"]) { using var form = new PilotForm(); return; }
         if(args is ["--task-reader"]) { TaskReader.Serve(); return; }
         if (args is ["--uia-worker"])
         {

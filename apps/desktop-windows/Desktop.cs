@@ -11,7 +11,7 @@ internal sealed record WindowChoice(long Handle, int Process, string Title)
 {
     public override string ToString() => Title;
 }
-internal static class Desktop
+internal static partial class Desktop
 {
     public static long Foreground => GetForegroundWindow().ToInt64();
     public static uint InputStamp { get { var info = new LastInput { Size=(uint)Marshal.SizeOf<LastInput>() }; if (!GetLastInputInfo(ref info)) throw new InvalidOperationException("Cannot check human input."); return info.Time; } }
@@ -64,7 +64,7 @@ internal static class Desktop
     public static (int Left, int Top, int Right, int Bottom) VisibleFrameInsets(long handle)
     {
         nint h = (nint)handle;
-        if (DwmGetWindowAttribute(h, 9, out var visible, Marshal.SizeOf<NativeRect>()) == 0 && GetWindowRect(h, out var window) &&
+        if (DwmGetWindowAttribute(h, 9, out NativeRect visible, Marshal.SizeOf<NativeRect>()) == 0 && GetWindowRect(h, out var window) &&
             visible.Right > visible.Left && visible.Bottom > visible.Top)
             return (Math.Max(0, visible.Left - window.Left), Math.Max(0, visible.Top - window.Top),
                 Math.Max(0, window.Right - visible.Right), Math.Max(0, window.Bottom - visible.Bottom));
@@ -111,7 +111,7 @@ internal static class Desktop
         static bool Matches(NativeRect rect, int width, int height) =>
             rect.Right - rect.Left == width && rect.Bottom - rect.Top == height;
         PixelRegion? screen = null;
-        if ((DwmGetWindowAttribute(handle, 9, out var rect, Marshal.SizeOf<NativeRect>()) == 0 &&
+        if ((DwmGetWindowAttribute(handle, 9, out NativeRect rect, Marshal.SizeOf<NativeRect>()) == 0 &&
              Matches(rect, width, height)) || (GetWindowRect(handle, out rect) && Matches(rect, width, height)))
             screen = new(rect.Left, rect.Top, width, height);
         return new(session, id, at, width, height, GetDpiForWindow(handle), screen);

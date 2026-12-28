@@ -35,7 +35,7 @@ internal sealed class VisualGroundingEngine
         Func<bool> restoreFocus,
         Action<VisualTargetProposal?> showOverlay,
         Action<OperatorState, string> update,
-        CancellationToken cancellation)
+        CancellationToken cancellation, string? expectedLabel = null, Action? beforeDispatch = null)
     {
         var total = Stopwatch.StartNew();
         double visionMs = 0, approvalMs = 0, dispatchMs = 0, verificationMs = 0;
@@ -172,6 +172,7 @@ internal sealed class VisualGroundingEngine
             var dispatchWatch = Stopwatch.StartNew();
             try
             {
+                beforeDispatch?.Invoke();
                 await PhysicalInput.ClickPointAsync(window, currentObs, point, stamp, linked.Token);
             }
             catch (OperationCanceledException) when (guard.Interrupted.IsCancellationRequested)
@@ -184,18 +185,19 @@ internal sealed class VisualGroundingEngine
 
             update(OperatorState.Verifying, "Verifying application state after the visual click…");
             var verifyWatch = Stopwatch.StartNew();
-            await Task.Delay(SettleMs, token);
+            await Task.Delay(SettleMs, linked.Token);
             Observation after;
             try
             {
-                after = await Desktop.ObserveAsync(window, token);
+                after = await Desktop.ObserveAsync(window, linked.Token);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 verifyWatch.Stop();
                 return Finish(false, "unverified", "Could not re-observe the authorized window after the click: " + ex.Message, proposal, visionMs, approvalMs, dispatchMs, verifyWatch.Elapsed.TotalMilliseconds, total, proposal.Confidence);
             }
-            var outcome = VisualGrounding.VerifyOutcome(currentObs, after, point.X, point.Y);
+            linked.Token.ThrowIfCancellationRequested();
+            var outcome = VisualGrounding.VerifyOutcome(currentObs, after, point.X, point.Y, expectedLabel);
             verifyWatch.Stop();
             verificationMs = verifyWatch.Elapsed.TotalMilliseconds;
             if (!outcome.Verified)

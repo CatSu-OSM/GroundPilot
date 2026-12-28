@@ -35,6 +35,12 @@ flowchart LR
 - `apps/desktop-windows/Highlight.cs`: nonactivating click-through overlay.
 - `tests/`: dependency-free regression checks.
 
+## Desktop observation in 0.9
+
+The Windows host polls native display geometry and runs one Windows Graphics Capture worker per consented monitor. Monitor frames render in a separate preview using the physical virtual-desktop origins. GPU staging textures are reused while dimensions match. The active-window perception pipeline has a separate lifecycle and starts a new frame session when the foreground window identity changes. Inventory scans run off the UI thread and collect native window state and executable identity independently of OCR and model inference.
+
+The floating assistant owns a memory-only consent session and a set of separately granted window permissions. The host matches each dispatch to an unexpired grant by window, process, process start and executable identity. Activation and supported launch commands come from a typed desktop objective parser. The Calculator and disposable Notepad workflow verifies each application using its existing worker recipe and uses semantic text transfer. Display frames stay in the local preview. Only selected-window perception can enter local inference.
+
 ## Supervised execution
 
 Version 1 proposals carry an action kind, observed runtime ID, optional argument and optional newly visible label for clicks. Unknown fields and versions fail closed. The built-in planner uses the selected session's cached observation. The UI screens proposals through PermissionBroker before presenting an approval. ActionPolicy classifies read-only, navigation, edit and restricted operations. The desktop process never accepts model coordinates.

@@ -28,7 +28,7 @@ internal sealed class TaskEngine
 
     public async Task<TaskRun> Run(WindowChoice w, AppGrant scope, TaskPlan plan,
         Func<string,CancellationToken,Task<bool>> approve, Func<bool> restore,
-        Action<OperatorState,string> update, CancellationToken cancellation)
+        Action<OperatorState,string> update, CancellationToken cancellation, Action? beforeDispatch = null)
     {
         using var deadline=CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         var remaining=plan.Deadline-DateTimeOffset.UtcNow;
@@ -102,6 +102,7 @@ internal sealed class TaskEngine
                 if(!permission.Allowed) throw new UnauthorizedAccessException(permission.Reason);
                 update(OperatorState.Executing,progress);
                 var dispatch=Stopwatch.StartNew();
+                beforeDispatch?.Invoke();
                 var reply=await AutomationWorker.CallAsync(new(w,state,Mode:Mode.Supervised,Stamp:stamp,
                     Command:command with {Approval=ticket}),token);
                 token.ThrowIfCancellationRequested();

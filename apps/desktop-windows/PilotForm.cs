@@ -28,7 +28,7 @@ internal sealed partial class PilotForm : Form
     private readonly List<string> events=[];
     public PilotForm()
     {
-        Text="GroundPilot 0.8 preview"; Size=new(1140,820); MinimumSize=new(900,620);
+        Text="GroundPilot 0.9 preview"; Size=new(1140,820); MinimumSize=new(900,620);
         Font=new Font("Segoe UI",10); BackColor=Color.FromArgb(239,243,248);
         var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(16),ColumnCount=2,RowCount=1};
         layout.ColumnStyles.Add(new(SizeType.Percent,38)); layout.ColumnStyles.Add(new(SizeType.Percent,62));
@@ -41,17 +41,24 @@ internal sealed partial class PilotForm : Form
         Button Action(string label,Action onClick){var b=new Button{Text=label,AutoSize=true,Margin=new Padding(0,5,8,5)}; b.Click+=(_,_)=>onClick();return b;}
         FlowLayoutPanel Row(params Control[] controls){var row=new FlowLayoutPanel{AutoSize=true,Dock=DockStyle.Fill,WrapContents=true};row.Controls.AddRange(controls);return row;}
         Add(Heading("GroundPilot",25)); Add(new Label{Text="Supervised desktop assistant",AutoSize=true});
+        ConfigureObservation();
+        Add(Heading("Observation scope")); Add(scopePicker); Add(displayPicker); Add(followActive);
         Add(Heading("Target window")); Add(windows); Add(Row(Action("Refresh windows",RefreshWindows),Action("Open test window",OpenDemo)));
         Add(Heading("Authority")); mode.Items.AddRange(Enum.GetNames<Mode>());mode.SelectedIndex=0;Add(mode);
         Add(Row(Action("New Notepad",()=>OpenProfile(AppKind.Notepad)),Action("Test folder",()=>OpenProfile(AppKind.Explorer)),Action("Calculator",()=>OpenProfile(AppKind.Calculator))));
         Add(Row(Action("Authorize selected…",AuthorizeSelectedWindow),Action("Permissions",ReviewProfile),Action("Revoke / reset",Stop)));
+        Add(Row(Action("Desktop app permissions", ReviewDesktopPermissions)));
         Add(Heading("Planning provider")); provider.Items.AddRange(["Built-in (offline)","Ollama (local)"]);provider.SelectedIndex=0;Add(provider);Add(model);
         Add(visionEnabled);
         Add(Heading("Observation")); var emergency = Action("Stop  •  Ctrl+Shift+F8",Stop); Add(Row(capture,emergency));Add(status);
         Add(Row(new Label{Text="Max FPS",AutoSize=true,Anchor=AnchorStyles.Left},rateLimit,ocrEnabled));
         Add(new Label{Text="Switch to the target. Use Voice on the floating panel or type an instruction.",AutoSize=true,MaximumSize=new(380,0)});
         Add(Heading("Instruction"));Add(task);Add(Row(plan,Action("Clear history",()=>{events.Clear();history.Clear();})));
-        right.Controls.Add(Heading("Live window preview"),0,0);right.Controls.Add(picture,0,1);
+        right.Controls.Add(Heading("Live preview"),0,0);
+        var previews = new TabControl { Dock = DockStyle.Fill };
+        previews.TabPages.Add(new TabPage("Active window") { Controls = { picture } });
+        previews.TabPages.Add(new TabPage("Displays") { Controls = { desktopPreview } });
+        right.Controls.Add(previews,0,1);
         right.Controls.Add(metrics,0,2);right.Controls.Add(Heading("Session activity"),0,3);right.Controls.Add(history,0,4);
         layout.Controls.Add(left,0,0);layout.Controls.Add(right,1,0);Controls.Add(layout);
         provider.SelectedIndexChanged+=(_,_) => {
@@ -65,12 +72,12 @@ internal sealed partial class PilotForm : Form
         visionEnabled.CheckedChanged+=(_,_)=>visionRequest?.Cancel();
         model.Leave+=async(_,_)=>await WarmupModelAsync();
         picture.Paint+=DrawAnnotations;
-        windows.SelectedIndexChanged+=(_,_)=>Stop();
+        windows.SelectedIndexChanged+=(_,_)=>{ if (!consent || !IsMultiWindow) Stop(); };
         mode.SelectedIndexChanged+=(_,_)=>{if(busy || grant!=null || dynamicSession!=null)Stop(); else InstructionChanged();};
         task.TextChanged+=(_,_)=>InstructionChanged();
         capture.Click+=(_,_)=>{if(consent)Stop();else StartCapture();};
         plan.Click+=async(_,_)=>await PlanAsync();
-        timer.Tick+=(_,_)=>RefreshPerception();
+        timer.Tick+=(_,_)=>{ RefreshDesktop(); RefreshPerception(); };
         Shown+=(_,_)=>{RefreshWindows();hotkey=RegisterHotKey(Handle,7,0x4000|2|4,(uint)Keys.F8);if (!hotkey && RegisterHotKey(Handle,7,0x4000|2|4,(uint)Keys.F9))
             {
                 hotkey = true;
@@ -81,11 +88,14 @@ internal sealed partial class PilotForm : Form
             if(!hotkey)Log("Emergency hotkey unavailable; Copilot disabled.");};
         FormClosing+=(_,_)=>{Stop();if(hotkey)UnregisterHotKey(Handle,7);demo?.Close();};
     }
-    private WindowChoice? Selected=>windows.SelectedItem as WindowChoice;
+    private WindowChoice? Selected=>consent && IsMultiWindow ? followed?.Window : windows.SelectedItem as WindowChoice;
     private Mode SelectedMode=>Enum.Parse<Mode>((string)mode.SelectedItem!);
     private void RefreshWindows()
     {
-        Stop();windows.Items.Clear();windows.Items.AddRange(Desktop.Windows(Handle.ToInt64()));windows.SelectedIndex=-1;
+        if (!consent || !IsMultiWindow) { Stop(); RefreshDisplays(); }
+        windows.Items.Clear();
+        windows.Items.AddRange(Desktop.Windows(Handle.ToInt64()));
+        windows.SelectedIndex=-1;
     }
     private void OpenDemo()
     {
@@ -151,27 +161,50 @@ internal sealed partial class PilotForm : Form
     }
     private void StartCapture()
     {
-        if(Selected is not { } window){Log("Select a window first.");return;}
-        try { Desktop.RequireOrdinaryWindow(window); }
-        catch (Exception error) { Log(error.Message); return; }
-        session.Cancel();session=new();consent=true;capture.Text="Stop capture";status.Text="CAPTURE ON — switch to selected window";status.ForeColor=Color.DarkGreen;
+        if (!PrepareObservation()) return;
+        var window = windows.SelectedItem as WindowChoice;
+        if (!IsMultiWindow)
+        {
+            if (window is null) { Log("Select a window first."); return; }
+            if (excludedApplications.Count > 0 && (Desktop.Describe(window) is not { } identity ||
+                excludedApplications.Contains(identity.Executable)))
+            {
+                Log("The selected window's application is excluded or cannot be identified.");
+                return;
+            }
+            try { Desktop.RequireOrdinaryWindow(window); }
+            catch (Exception error) { Log(error.Message); return; }
+        }
+        scopePicker.Enabled = displayPicker.Enabled = false;
+        session.Cancel();session=new();consent=true;capture.Text="Stop capture";status.Text="CAPTURE ON — " + ScopeName();status.ForeColor=Color.DarkGreen;
         phase = OperatorState.Observing;
         indicator = new CaptureIndicator(stopKey, Stop, () =>
         {
-            if (grant!=null || dynamicSession!=null) { turn++; indicator?.Voice.Discard(); Correct(); phase=OperatorState.Paused; indicator?.Feedback("Task paused. Replan to review again."); return; }
+            if (IsMultiWindow || grant!=null || dynamicSession!=null) { turn++; indicator?.Voice.Discard(); Correct(); phase=OperatorState.Paused; indicator?.Feedback("Task paused. Replan to review again."); return; }
             Stop();
             phase = OperatorState.Paused;
             status.Text = "Paused. Start capture to resume.";
         }, () => { WindowState = FormWindowState.Normal; Activate(); }, async text =>
         {
-            if (busy || observation == null) { indicator?.Feedback("Wait for a fresh observation."); return; }
+            if (busy || !IsMultiWindow && observation == null) { indicator?.Feedback("Wait for a fresh observation."); return; }
             task.Text = text;
             await PlanAsync();
-        },InstructionChanged,grant?.App.ToString() ?? dynamicSession?.Profile.DisplayName ?? window.Title,voiceInput);
+        },InstructionChanged,grant?.App.ToString() ?? dynamicSession?.Profile.DisplayName ?? window?.Title ?? ScopeName(),voiceInput,
+            IsMultiWindow ? ReviewDesktopPermissions : null, ChangeObservationScope);
         ConnectVoice(indicator);
-        indicator.FormClosed+=(_,_)=>{if(consent)Stop();};indicator.Show();
-        StartPerception(window);
-        timer.Start();Log("Capture consent granted for selected window only.");
+        indicator.FormClosed+=(_,_)=>{if(consent)Stop();};
+        if (currentScope is ObservationScope.EntireDesktop or ObservationScope.SelectedMonitor &&
+            !Desktop.ExcludeFromCapture(indicator.Handle))
+        {
+            Stop();
+            Log("Windows could not exclude the floating assistant from display capture.");
+            return;
+        }
+        indicator.Show();
+        if (!IsMultiWindow) StartPerception(window!, session.Token);
+        else plan.Enabled = true;
+        timer.Start();
+        Log("Capture consent granted for " + ScopeName() + ".");
     }
     private void Stop()
     {
@@ -183,7 +216,10 @@ internal sealed partial class PilotForm : Form
         try { PhysicalInput.ReleaseDrag(); }
         catch (InvalidOperationException) { Log("Windows rejected button release. Check mouse state."); }
         consent=false;timer.Stop();observation=null;plan.Enabled=false;capture.Text="Start capture";status.Text="Capture off / stopped";status.ForeColor=Color.DarkSlateGray;
+        StopDesktopObservation();
         StopPerception();
+        scopePicker.Enabled = true;
+        displayPicker.Enabled = scopePicker.SelectedIndex == (int)ObservationScope.SelectedMonitor;
         overlay?.Dispose();overlay=null;var floating=indicator;indicator=null;if(floating is {IsDisposed:false})floating.Close();
     }
     protected override void WndProc(ref Message m)
@@ -198,10 +234,23 @@ internal sealed partial class PilotForm : Form
     }
     private async Task PlanAsync(bool spoken=false)
     {
-        if(!consent||busy||Selected is not { } w||observation is not { } original)return;
-        if(DateTimeOffset.UtcNow-original.At>TimeSpan.FromSeconds(30)){Log("Observation expired; switch back to the target window.");return;}
+        if (!consent || busy) return;
+        if (IsMultiWindow && await TryDesktopObjectiveAsync(task.Text)) return;
+        if (Selected is not { } w || observation is not { } original ||
+            DateTimeOffset.UtcNow - original.At > TimeSpan.FromSeconds(30))
+        {
+            Log("Wait for a fresh observation of the active window.");
+            return;
+        }
+        if (IsMultiWindow && SelectedMode is Mode.Copilot)
+        {
+            Log("Desktop interactions require a separately authorized window in Supervised mode.");
+            return;
+        }
         using var duration = CancellationTokenSource.CreateLinkedTokenSource(session.Token);
-        indicator?.Objective(task.Text);
+        assigning = true;
+        try { indicator?.Objective(task.Text); }
+        finally { assigning = false; }
         activeTask=duration;
         var ct=duration.Token;var selectedMode=SelectedMode;busy=true;plan.Enabled=false;
         phase = OperatorState.Planning;
@@ -213,10 +262,7 @@ internal sealed partial class PilotForm : Form
                 Log("Report: "+Adaptive.Capabilities(original,grant,DateTimeOffset.UtcNow));
                 return;
             }
-            // A typed visual-click goal must reach the supervised dynamic route. When the vision option is on
-            // (required for visual grounding), all other typed instructions remain read-only descriptions.
-            bool dynamicVisualGoal = !spoken && VisualGrounding.RoutesToVisualGrounding(
-                selectedMode, dynamicSession != null, grant != null, visionEnabled.Checked, task.Text);
+            bool dynamicVisualGoal = selectedMode == Mode.Supervised && dynamicSession != null && grant == null;
             if (!spoken && visionEnabled.Checked && !task.Text.Trim().Equals("read screen",StringComparison.OrdinalIgnoreCase) && !dynamicVisualGoal)
             {
                 await DescribeFrameAsync(original, ct);
@@ -358,7 +404,7 @@ internal sealed partial class PilotForm : Form
             if (!ct.IsCancellationRequested && phase is not (OperatorState.Failed or OperatorState.Cancelled or OperatorState.Interrupted or OperatorState.Paused)) phase = OperatorState.Completed;
             activeTask=null;
             busy=false;
-            plan.Enabled=consent&&observation is not null;
+            plan.Enabled=consent && (IsMultiWindow || observation is not null);
         }
     }
     private void Log(string text){VoiceFeedback(text);indicator?.Feedback(text);var line=$"{DateTime.Now:HH:mm:ss}  {text}";events.Add(line);history.AppendText(line+Environment.NewLine);}

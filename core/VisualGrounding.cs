@@ -168,24 +168,18 @@ public static class VisualGrounding
     public static (int X, int Y) Center(PixelRegion screenRegion) =>
         (screenRegion.X + screenRegion.Width / 2, screenRegion.Y + screenRegion.Height / 2);
 
-    // Independent verification for a visual click: a fresh semantic observation must show a
-    // real state change in the authorized window. A click without observed change is unverified.
-    public static (bool Verified, string Detail) VerifyOutcome(Observation before, Observation after, int clickX, int clickY)
+    public static (bool Verified, string Detail) VerifyOutcome(Observation before, Observation after,
+        int clickX, int clickY, string? expectedLabel = null)
     {
-        if (before.Window != after.Window || before.Process != after.Process || before.Bounds != after.Bounds || before.Dpi != after.Dpi)
-            return (false, "Window identity or geometry changed during visual verification.");
-        var oldTargets = before.Targets.OrderBy(t => t.Id).ToArray();
-        var newTargets = after.Targets.OrderBy(t => t.Id).ToArray();
-        if (oldTargets.Length != newTargets.Length)
-            return (true, "Control set changed after the visual click.");
-        for (int i = 0; i < oldTargets.Length; i++)
-        {
-            // A focus shift alone is not evidence that the click had its intended effect.
-            if (!Target.EquivalentIgnoringFocus(oldTargets[i], newTargets[i]))
-                return (true, "Control state changed after the visual click.");
-        }
-        if (before.Title != after.Title)
-            return (true, "Window title changed after the visual click.");
-        return (false, $"No independent state change observed after the visual click at ({clickX}, {clickY}).");
+        if (before.Window != after.Window || before.Process != after.Process || before.Bounds != after.Bounds ||
+            before.Dpi != after.Dpi || after.At <= before.At)
+            return (false, "Window identity, freshness or geometry changed during visual verification.");
+        if (string.IsNullOrWhiteSpace(expectedLabel))
+            return (false, $"Click dispatched at ({clickX}, {clickY}). No specific outcome was supplied.");
+        bool Matches(Target t) => t.Kind is "Text" or "StatusBar" &&
+            string.Equals(t.Label, expectedLabel, StringComparison.Ordinal);
+        if (before.Targets.Any(Matches) || after.Targets.Count(Matches) != 1)
+            return (false, $"Click dispatched. Could not establish that '{expectedLabel}' became visible.");
+        return (true, $"Verified the expected application text '{expectedLabel}'.");
     }
 }

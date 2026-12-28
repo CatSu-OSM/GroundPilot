@@ -39,7 +39,7 @@ internal sealed class DynamicTaskEngine
         CancellationToken cancellation,
         Action<string>? requirementUpdate = null,
         Action<VerifiedActionRecord>? onVerified = null,
-        RouteMetrics? metrics = null)
+        RouteMetrics? metrics = null, Action? beforeDispatch = null)
     {
         var totalClock = Stopwatch.StartNew();
         var deadlineSeconds = Math.Min(session.MaxSeconds, (int)Math.Max(1, (session.ExpiresAt - DateTimeOffset.UtcNow).TotalSeconds));
@@ -337,6 +337,7 @@ internal sealed class DynamicTaskEngine
                     session with { ActionsUsed = stepIndex },
                     new SemanticAction(op, proposal.TargetId, proposal.Value, proposal.ExpectedResult?.Value),
                     approved);
+                beforeDispatch?.Invoke();
                 await AutomationWorker.CallAsync(
                     new(window, Before: currentObs, Mode: Mode.Supervised, Approved: approved, Stamp: stamp, Semantic: semanticCmd),
                     execToken);

@@ -1,0 +1,125 @@
+using GroundPilot.Core;
+
+namespace GroundPilot.Windows;
+
+internal sealed partial class PilotForm
+{
+    private async Task TransferCalculationAsync(CalculationTransfer transfer, DesktopWindow[] visible,
+        CaptureIndicator panel, CancellationToken token)
+    {
+        if (!hotkey || SelectedMode != Mode.Supervised)
+            throw new UnauthorizedAccessException("Enable supervised interaction and the emergency hotkey.");
+        var source = FindFixture(AppKind.Calculator);
+        var destination = FindFixture(AppKind.Notepad);
+        var sourceGrant = FixtureGrant(source);
+        var destinationGrant = FixtureGrant(destination);
+        var calculation = transfer.Calculation is { } objective
+            ? GoalPlanner.Build(objective, sourceGrant, DateTimeOffset.UtcNow) : null;
+        var readPlan = calculation ?? GoalPlanner.Build("calculate 0 + 0", sourceGrant with { MaxActions = 16 }, DateTimeOffset.UtcNow);
+        var readCommand = new TaskCommand(readPlan, readPlan.Steps.Length - 1);
+        var budget = DateTimeOffset.UtcNow.AddSeconds(60);
+
+        await SwitchTo(source);
+        if (calculation is not null)
+        {
+            await new TaskEngine().Run(source.Window, sourceGrant, calculation,
+                (details, ct) => panel.ConfirmAsync($"{source.Window.Title}\n{details}", ct),
+                () => RestoreBoundWindow(source), ReportProgress, token, () => ConsumeDesktopAction(source));
+        }
+        if (!RestoreBoundWindow(source)) throw new InvalidOperationException("Calculator is unavailable.");
+        AppScope.Validate(sourceGrant, source.Window);
+        var result = await AutomationWorker.CallAsync(new(source.Window, Command: readCommand), token);
+        string number = result.Evidence?.State ?? "";
+        if (!CalculationTransfer.IsSafeNumber(number) ||
+            calculation is not null && number != calculation.Outcome)
+            throw new InvalidOperationException("Calculator did not expose the expected integer result.");
+        Log("Verified Calculator display: " + number + ".");
+
+        await SwitchTo(destination);
+        var write = GoalPlanner.Build($"Write \"{number}\"", destinationGrant, DateTimeOffset.UtcNow) with { Deadline = budget };
+        await new TaskEngine().Run(destination.Window, destinationGrant, write,
+            (details, ct) => panel.ConfirmAsync($"Transfer verified integer {number}\nFrom {source.Window.Title}\nTo {destination.Window.Title}\n{details}", ct),
+            () => RestoreBoundWindow(destination), ReportProgress, token, () => ConsumeDesktopAction(destination));
+        var note = await AutomationWorker.CallAsync(new(destination.Window, Command: new TaskCommand(write, 0)), token);
+        if (note.Evidence?.State != number)
+            throw new InvalidOperationException("The disposable Notepad document did not independently verify the result.");
+        Log($"Completed: verified Calculator result {number} and matching text in {destination.Window.Title}.");
+
+        DesktopWindow FindFixture(AppKind kind)
+        {
+            var matches = visible.Where(w => desktopFixtures.TryGetValue(w.Window.Handle, out var fixture) &&
+                fixture.App == kind && fixture.Started == w.ProcessStart &&
+                desktopGrants.TryGetValue(w.Window.Handle, out var authorized) && AllowsActivation(w, authorized)).ToArray();
+            return matches.Length == 1 ? matches[0] : throw new UnauthorizedAccessException(
+                $"Open one {kind} through GroundPilot and grant supervised access to its window.");
+        }
+
+        AppGrant FixtureGrant(DesktopWindow w)
+        {
+            var fixture = desktopFixtures[w.Window.Handle];
+            var authorization = desktopGrants[w.Window.Handle];
+            return fixture with
+            {
+                Edit = fixture.App == AppKind.Notepad,
+                Until = authorization.ExpiresAt,
+                MaxActions = authorization.RemainingActions - (Desktop.IsCurrent(w.Window) ? 0 : 1),
+                Seconds = authorization.MaxSeconds
+            };
+        }
+
+        async Task SwitchTo(DesktopWindow target)
+        {
+            if (Desktop.IsCurrent(target.Window)) return;
+            long foreground = Desktop.Foreground;
+            phase = OperatorState.AwaitingApproval;
+            if (!await panel.ConfirmAsync($"Activate {target.Application}\n{target.Window.Title}\n{target.Executable}", token))
+                throw new OperationCanceledException("Activation declined.");
+            using var guard = new InputGuard();
+            using var action = CancellationTokenSource.CreateLinkedTokenSource(token, guard.Interrupted);
+            await Task.Delay(140, action.Token);
+            if (Desktop.Foreground != foreground && !Desktop.ForegroundIsOwnProcess())
+                throw new InvalidOperationException("Foreground changed during approval.");
+            action.Token.ThrowIfCancellationRequested();
+            ConsumeDesktopAction(target);
+            expectedDesktopTransition = true;
+            try
+            {
+                if (!Desktop.RestoreFocus(target.Window)) throw new InvalidOperationException("Windows refused activation.");
+                await Task.Delay(160, action.Token);
+                var observed = await Desktop.ObserveAsync(target.Window, action.Token);
+                if (Desktop.Describe(target.Window)?.SameWindow(target) != true || observed.Window != target.Window.Handle ||
+                    !Desktop.IsCurrent(target.Window)) throw new InvalidOperationException("Destination changed after activation.");
+                lastDesktopForeground = Desktop.Foreground;
+                if (followed is { } old && old.Window.Handle != target.Window.Handle) previousApplication = old;
+                BindContext(target, cancelOperation: false);
+                Log($"Verified foreground: {target.Application} · {observed.Title}.");
+            }
+            finally { expectedDesktopTransition = false; }
+        }
+
+        void ReportProgress(OperatorState state, string message)
+        {
+            if (token.IsCancellationRequested) return;
+            phase = state == OperatorState.Completed ? OperatorState.Verifying : state;
+            if (state != OperatorState.Completed) Log(message);
+        }
+    }
+
+    private bool RestoreBoundWindow(DesktopWindow target)
+    {
+        if (Desktop.Describe(target.Window) is not { } fresh || !fresh.SameWindow(target) ||
+            !desktopGrants.TryGetValue(target.Window.Handle, out var grant) || !AllowsActivation(fresh, grant)) return false;
+        return Desktop.IsCurrent(target.Window) || Desktop.ForegroundIsOwnProcess() && Desktop.RestoreFocus(target.Window);
+    }
+
+    private void ConsumeDesktopAction(DesktopWindow target)
+    {
+        if (!consent || SelectedMode != Mode.Supervised || Desktop.Describe(target.Window) is not { } fresh ||
+            !fresh.SameWindow(target) || !WithinObservation(fresh) ||
+            !desktopGrants.TryGetValue(target.Window.Handle, out var authorization) || !AllowsActivation(fresh, authorization))
+            throw new UnauthorizedAccessException("Destination identity, observation scope or action grant changed.");
+        var updated = authorization with { ActionsUsed = authorization.ActionsUsed + 1 };
+        desktopGrants[target.Window.Handle] = updated;
+        if (dynamicSession?.SessionId == authorization.SessionId) dynamicSession = updated;
+    }
+}

@@ -8,6 +8,12 @@ The panel can temporarily take focus. Focus must return to the selected foregrou
 
 OCR and model vision enrich observations. Only the semantic proposal path can enter the permission broker for an action. Vision responses can describe pixels and annotate an in-frame preview region, and their schema rejects action fields. All visible text and model output are untrusted. Ollama uses a fixed loopback endpoint, with redirects and proxies disabled, and must report cloud disabled and the selected model installed locally before processing. A vision request also checks reported vision capability. GroundPilot relies on Windows for protected capture and input restrictions.
 
+## Desktop observation boundary
+
+Entire-desktop and monitor consent authorize local display capture. The assistant checks an independent interaction grant for each destination. Observation, screen text, transcription and local model output cannot create grants. Window grants are memory-only and bounded by expiry and action count. The user explicitly approves each supported launch, foreground activation and write. Immediately before dispatch the host revalidates window identity and scope, and the existing action workers perform their own checks.
+
+GroundPilot uses Windows Graphics Capture and Windows' capture exclusions for protected surfaces. An application exclusion denies its observation and actions. Display capture is refused while configured exclusions are active, since a monitor may contain excluded app pixels. The system compositor governs protected-content behavior. The display preview and floating indicator are marked excluded from capture when display mode starts.
+
 ## Application sessions
 
 Application launch is an explicit setup action. It may create a new temporary folder and test files before capture consent. Never authorize a private window. A ten-minute, memory-only grant binds the selected HWND, PID, process start time, executable and owner. Calculator may run inside the Windows frame host. Both host and packaged child identities are checked. Explorer requires the Windows explorer.exe path, an unambiguous shell view and exact fixture directory. Packaged Notepad and Calculator require the matching package family and executable location. These checks assume a trustworthy local installation.
