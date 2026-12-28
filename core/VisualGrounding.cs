@@ -19,7 +19,8 @@ public sealed record VisualTargetProposal(
     PixelRegion? WindowBounds,
     uint Dpi,
     string? SemanticTargetId = null,
-    DateTimeOffset ProposedAt = default);
+    DateTimeOffset ProposedAt = default,
+    PixelRegion? CaptureBounds = null);
 
 public sealed record VisualGroundingCheck(bool Allowed, string Reason);
 
@@ -39,7 +40,9 @@ public static class VisualGrounding
         string? semanticTargetId = null,
         DateTimeOffset? proposedAt = null)
     {
-        if (vision.WindowRegion is not { } region) return null;
+        if (vision.WindowRegion is not { } region || observation.Bounds is not { } window ||
+            frame.ScreenBounds is not { } capture || capture.Width != frame.Width || capture.Height != frame.Height ||
+            !Contains(window, capture)) return null;
         return new VisualTargetProposal(
             Guid.NewGuid().ToString("N")[..8],
             vision.Description.Trim(),
@@ -54,7 +57,8 @@ public static class VisualGrounding
             observation.Bounds,
             observation.Dpi,
             semanticTargetId,
-            proposedAt ?? DateTimeOffset.UtcNow);
+            proposedAt ?? DateTimeOffset.UtcNow,
+            capture);
     }
 
     public static bool IsRestrictedDescription(string? description) => IsRestrictedText(description);
@@ -128,10 +132,9 @@ public static class VisualGrounding
             return new(false, "Window bounds changed since the proposal.");
         if (proposal.Dpi != current.Dpi || latestFrame.Dpi != current.Dpi)
             return new(false, "Display scaling changed since the proposal.");
-        if (latestFrame.Width != bounds.Width || latestFrame.Height != bounds.Height)
-            return new(false, "Frame size does not match the window size.");
-        if (latestFrame.ScreenBounds is { } screen && screen != bounds)
-            return new(false, "Frame screen placement does not match the window bounds.");
+        if (latestFrame.ScreenBounds is not { } screen || proposal.CaptureBounds != screen ||
+            latestFrame.Width != screen.Width || latestFrame.Height != screen.Height || !Contains(bounds, screen))
+            return new(false, "The captured pixels moved or no longer fit inside the authorized window.");
         if (!double.IsFinite(proposal.Confidence) || proposal.Confidence < MinimumConfidence)
             return new(false, "Visual target confidence is below the threshold.");
         if (string.IsNullOrWhiteSpace(proposal.Description) || proposal.Description.Length > 200)
@@ -144,12 +147,13 @@ public static class VisualGrounding
         if (region.X < 0 || region.Y < 0 || (long)region.X + region.Width > latestFrame.Width || (long)region.Y + region.Height > latestFrame.Height)
             return new(false, "Proposed region is outside the selected-window frame.");
         // A harmless description must not route a click onto a control that UI Automation marks as restricted.
+        var physical = ToScreen(proposal, current);
         foreach (var target in current.Targets)
         {
-            if (target.Password || target.Width <= 0 || target.Height <= 0) continue;
-            if (!IsRestrictedText(target.Label) && !IsRestrictedText(target.AutomationId)) continue;
-            if (region.X < target.X + target.Width && target.X < region.X + region.Width &&
-                region.Y < target.Y + target.Height && target.Y < region.Y + region.Height)
+            if (target.Width <= 0 || target.Height <= 0) continue;
+            if (!target.Password && !IsRestrictedText(target.Label) && !IsRestrictedText(target.AutomationId)) continue;
+            if (physical.X < (long)target.X + target.Width && target.X < (long)physical.X + physical.Width &&
+                physical.Y < (long)target.Y + target.Height && target.Y < (long)physical.Y + physical.Height)
                 return new(false, "Proposed region overlaps a restricted semantic control.");
         }
         if (requireApproval && !approved)
@@ -159,11 +163,19 @@ public static class VisualGrounding
 
     public static PixelRegion ToScreen(VisualTargetProposal proposal, Observation current)
     {
-        if (current.Bounds is not { } bounds || proposal.WindowBounds != bounds)
-            throw new InvalidOperationException("Window bounds changed.");
+        if (current.Bounds is not { } bounds || proposal.WindowBounds != bounds ||
+            proposal.CaptureBounds is not { } capture || !Contains(bounds, capture))
+            throw new InvalidOperationException("Window or capture bounds changed.");
         var region = proposal.WindowRegion;
-        return new PixelRegion(bounds.X + region.X, bounds.Y + region.Y, region.Width, region.Height);
+        if (!Contains(new(0, 0, capture.Width, capture.Height), region))
+            throw new InvalidOperationException("Visual target is outside the captured pixels.");
+        return new PixelRegion(capture.X + region.X, capture.Y + region.Y, region.Width, region.Height);
     }
+
+    private static bool Contains(PixelRegion outer, PixelRegion inner) =>
+        inner.Width > 0 && inner.Height > 0 && inner.X >= outer.X && inner.Y >= outer.Y &&
+        (long)inner.X + inner.Width <= (long)outer.X + outer.Width &&
+        (long)inner.Y + inner.Height <= (long)outer.Y + outer.Height;
 
     public static (int X, int Y) Center(PixelRegion screenRegion) =>
         (screenRegion.X + screenRegion.Width / 2, screenRegion.Y + screenRegion.Height / 2);

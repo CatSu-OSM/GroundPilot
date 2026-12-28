@@ -511,6 +511,16 @@ var negFrame = vFrame with { ScreenBounds = negObs.Bounds };
 var negProposal = VisualGrounding.FromVision(vVision, negFrame, 5, negObs, proposedAt: dynNow)!;
 Equal(new PixelRegion(-1880, 220, 300, 64), VisualGrounding.ToScreen(negProposal, negObs));
 Equal(true, VisualGrounding.Validate(negProposal, negObs, negFrame, 5, true, dynNow).Allowed);
+var insetFrame = negFrame with { ScreenBounds = new(-1912, 100, 484, 492), Width = 484, Height = 492 };
+var insetProposal = VisualGrounding.FromVision(vVision, insetFrame, 5, negObs, proposedAt: dynNow)!;
+Equal(true, VisualGrounding.Validate(insetProposal, negObs, insetFrame, 5, true, dynNow).Allowed);
+Equal(new PixelRegion(-1872, 220, 300, 64), VisualGrounding.ToScreen(insetProposal, negObs));
+Equal(false, VisualGrounding.Validate(insetProposal, negObs, insetFrame with { ScreenBounds = new(-1911, 100, 484, 492) }, 5, true, dynNow).Allowed);
+Equal<VisualTargetProposal?>(null, VisualGrounding.FromVision(vVision, insetFrame with { ScreenBounds = null }, 5, negObs));
+Equal<VisualTargetProposal?>(null, VisualGrounding.FromVision(vVision, insetFrame with { ScreenBounds = new(-1921, 100, 484, 492) }, 5, negObs));
+var withPassword = negObs with { Targets = [.. negObs.Targets, new Target("secret", "Protected", "Edit",
+    -1860, 225, 20, 20, true, true, null, false, "hidden")] };
+Equal(false, VisualGrounding.Validate(insetProposal, withPassword, insetFrame, 5, true, dynNow).Allowed);
 var vAfter = vgObs with { At = vgObs.At.AddSeconds(1), Targets = [.. vgObs.Targets, tBanner with { Label = "Canvas state: Clicked 1" }] };
 Equal(true, VisualGrounding.VerifyOutcome(vgObs, vAfter, 170, 152, "Canvas state: Clicked 1").Verified);
 Equal(false, VisualGrounding.VerifyOutcome(vgObs, vAfter, 170, 152).Verified);

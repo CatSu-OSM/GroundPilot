@@ -282,7 +282,7 @@ internal sealed partial class PilotForm
         {
             outline?.Dispose();
             outline = null;
-            if (proposal?.WindowBounds is not { } bounds) return;
+            if (proposal?.CaptureBounds is not { } bounds) return;
             try
             {
                 var region = proposal.WindowRegion;
@@ -311,11 +311,8 @@ internal sealed partial class PilotForm
                     using var sample = await CaptureFreshWindowAsync(window, ct);
                     if (sample?.Info.ScreenBounds is not { } b) return null;
                     var bmp = sample.Image;
-                    // Hash only the visible frame: transparent window-frame margins and rounded corners show
-                    // whatever is behind the window (such as GroundPilot's own scrolling log), not the target.
-                    var insets = Desktop.VisibleFrameInsets(window.Handle);
-                    var hashArea = VisualGrounding.FrameHashArea(b.Width, b.Height,
-                        insets.Left, insets.Top, insets.Right, insets.Bottom, CornerMargin);
+                    // WGC already supplies the compositor's visible frame. Only trim the transparent corners.
+                    var hashArea = VisualGrounding.FrameHashArea(b.Width, b.Height, 0, 0, 0, 0, CornerMargin);
                     byte[] pixels = hashArea is { } area
                         ? PixelHash(bmp, new Rectangle(area.X, area.Y, area.Width, area.Height))
                         : PixelHash(bmp);
