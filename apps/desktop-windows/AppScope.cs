@@ -72,7 +72,8 @@ internal static class AppScope
     {
         if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new UnauthorizedAccessException("Linked paths are prohibited.");
     }
-    public static async Task<(WindowChoice Window,AppGrant Grant)> Launch(AppKind app, CancellationToken ct)
+    public static async Task<(WindowChoice Window,AppGrant Grant)> Launch(AppKind app, CancellationToken ct,
+        bool restoreForeground = true, Action? beforeDispatch = null)
     {
         var session = Guid.NewGuid();
         var before=Desktop.Windows(0).Select(w=>w.Handle).ToHashSet();
@@ -102,6 +103,8 @@ internal static class AppScope
             _ => throw new UnauthorizedAccessException() };
         var start = app == AppKind.Calculator ? new ProcessStartInfo("calculator:"){UseShellExecute=true} : new ProcessStartInfo(exe){UseShellExecute=false};
         if (app != AppKind.Calculator) start.ArgumentList.Add(app == AppKind.Notepad ? file : root);
+        ct.ThrowIfCancellationRequested();
+        beforeDispatch?.Invoke();
         using var launched = Process.Start(start);
         int focusAttempts=0;
         bool identified=false;
@@ -121,7 +124,7 @@ internal static class AppScope
                     identified=true;
                     if (!Desktop.IsCurrent(w))
                     {
-                        if (focusAttempts < 3 && i >= 2 && i % 5 == 2 && Application.OpenForms.Cast<Form>().Any(f=>f.Handle.ToInt64()==Desktop.Foreground))
+                        if (restoreForeground && focusAttempts < 3 && i >= 2 && i % 5 == 2 && Application.OpenForms.Cast<Form>().Any(f=>f.Handle.ToInt64()==Desktop.Foreground))
                         { focusAttempts++; Desktop.RestoreFocus(w); }
                         continue;
                     }

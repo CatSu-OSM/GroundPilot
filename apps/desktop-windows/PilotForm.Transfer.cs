@@ -9,7 +9,7 @@ internal sealed partial class PilotForm
     {
         if (!hotkey || SelectedMode != Mode.Supervised)
             throw new UnauthorizedAccessException("Enable supervised interaction and the emergency hotkey.");
-        var source = FindFixture(AppKind.Calculator);
+        var source = FindCalculator();
         var destination = FindFixture(AppKind.Notepad);
         var sourceGrant = FixtureGrant(source);
         var destinationGrant = FixtureGrant(destination);
@@ -54,9 +54,17 @@ internal sealed partial class PilotForm
                 $"Open one {kind} through GroundPilot and grant supervised access to its window.");
         }
 
+        DesktopWindow FindCalculator()
+        {
+            var candidates = visible.Where(w => w.Package == "Microsoft.WindowsCalculator_8wekyb3d8bbwe" &&
+                desktopGrants.TryGetValue(w.Window.Handle, out var grant) && AllowsActivation(w, grant)).ToArray();
+            return candidates.Length == 1 ? candidates[0] : throw new UnauthorizedAccessException(
+                "Grant supervised access to exactly one verified Calculator window.");
+        }
+
         AppGrant FixtureGrant(DesktopWindow w)
         {
-            var fixture = desktopFixtures[w.Window.Handle];
+            var fixture = w.SameWindow(source) ? CalculatorGrant(w) : desktopFixtures[w.Window.Handle];
             var authorization = desktopGrants[w.Window.Handle];
             return fixture with
             {
@@ -104,6 +112,21 @@ internal sealed partial class PilotForm
             phase = state == OperatorState.Completed ? OperatorState.Verifying : state;
             if (state != OperatorState.Completed) Log(message);
         }
+    }
+
+    private static AppGrant CalculatorGrant(DesktopWindow window)
+    {
+        using var host = System.Diagnostics.Process.GetProcessById(window.Window.Process);
+        using var owner = AppScope.Owner(AppKind.Calculator, window.Window, host);
+        string executable = AppScope.Identity(AppKind.Calculator, owner);
+        if (owner.Id != window.ApplicationProcess || owner.StartTime.ToFileTimeUtc() != window.ApplicationStart ||
+            host.StartTime.ToFileTimeUtc() != window.ProcessStart ||
+            !StringComparer.OrdinalIgnoreCase.Equals(executable, window.Executable))
+            throw new UnauthorizedAccessException("Calculator identity changed.");
+        var sessionId = Guid.NewGuid();
+        return new(sessionId, AppKind.Calculator, executable, host.Id, window.ProcessStart, window.Window.Handle,
+            AppScope.Root(sessionId), false, false, false, DateTimeOffset.UtcNow, Owner: owner.Id,
+            OwnerStart: window.ApplicationStart);
     }
 
     private bool RestoreBoundWindow(DesktopWindow target)

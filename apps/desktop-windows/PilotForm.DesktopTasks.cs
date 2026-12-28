@@ -163,12 +163,24 @@ internal sealed partial class PilotForm
                 token.ThrowIfCancellationRequested();
                 expectedDesktopTransition = true;
                 phase = OperatorState.Executing;
-                using var launchGuard = new InputGuard();
-                using var launch = CancellationTokenSource.CreateLinkedTokenSource(token, launchGuard.Interrupted);
-                var (window, fixture) = await AppScope.Launch(app, launch.Token);
+                Task<(WindowChoice Window, AppGrant Grant)> pendingLaunch;
+                using (var launchGuard = new InputGuard())
+                using (var dispatch = CancellationTokenSource.CreateLinkedTokenSource(token, launchGuard.Interrupted))
+                {
+                    // The guard protects the one launch dispatch. The rest of the operation only observes
+                    // Windows' result and never attempts to retake the foreground.
+                    pendingLaunch = AppScope.Launch(app, token, restoreForeground: false,
+                        beforeDispatch: () =>
+                        {
+                            dispatch.Token.ThrowIfCancellationRequested();
+                            if (Desktop.Foreground != snapshot.Foreground && !Desktop.ForegroundIsOwnProcess())
+                                throw new InvalidOperationException("Foreground changed before launch.");
+                        });
+                }
+                var (window, fixture) = await pendingLaunch;
                 var destination = Desktop.Describe(window) ?? throw new InvalidOperationException("Launched window is unavailable.");
-                await Desktop.ObserveAsync(window, launch.Token);
-                launch.Token.ThrowIfCancellationRequested();
+                await Desktop.ObserveAsync(window, token);
+                token.ThrowIfCancellationRequested();
                 lastDesktopForeground = Desktop.Foreground;
                 if (followed is { } old && old.Window.Handle != window.Handle) previousApplication = old;
                 BindContext(followActive.Checked ? destination : null, cancelOperation: false);
