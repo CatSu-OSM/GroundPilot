@@ -103,7 +103,7 @@ internal sealed partial class PilotForm
             ? ProfileRegistry.SupervisedControls("desktop-controls", target.Application, target.Executable, target.Package)
             : ProfileRegistry.ReadOnlyDefault(target.Executable, target.Package, target.Application);
         var authorization = new AuthorizedSession(Guid.NewGuid(), profile, target.Window.Handle,
-            target.Window.Process, target.ProcessStart, target.Window.Process, target.ProcessStart,
+            target.Window.Process, target.ProcessStart, target.ApplicationProcess, target.ApplicationStart,
             target.Executable, null, DateTimeOffset.UtcNow.AddMinutes(10), 12, 60, false, write.Checked);
         desktopGrants[target.Window.Handle] = authorization;
         if (followed?.SameWindow(target) == true) dynamicSession = authorization;
@@ -231,7 +231,8 @@ internal sealed partial class PilotForm
     private bool AllowsActivation(DesktopWindow window, AuthorizedSession authorization) =>
         desktopGrants.TryGetValue(window.Window.Handle, out var live) && live == authorization &&
         authorization.AllowWrite && authorization.Profile.AllowsCategory(ActionRisk.Navigation) &&
-        authorization.RemainingActions > 0 && authorization.OwnerStart == window.ProcessStart &&
+        authorization.RemainingActions > 0 && authorization.Started == window.ProcessStart &&
+        authorization.Owner == window.ApplicationProcess && authorization.OwnerStart == window.ApplicationStart &&
         authorization.Process == window.Window.Process && authorization.Window == window.Window.Handle &&
         authorization.IsActiveAt(DateTimeOffset.UtcNow) &&
         ProfileRegistry.VerifyIdentity(authorization.Profile, window.Executable, window.Package);

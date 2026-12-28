@@ -17,13 +17,16 @@ internal static class SemanticAdapter
     public static (string ExePath, string? PackageFamily, int OwnerPid, long OwnerStart) InspectWindowIdentity(WindowChoice window)
     {
         Desktop.RequireOrdinaryWindow(window);
-        using var process = Process.GetProcessById(window.Process);
+        using var host = Process.GetProcessById(window.Process);
+        using var process = AppScope.HostedOwner(window, host);
         string exe = process.MainModule?.FileName ?? throw new UnauthorizedAccessException("Cannot inspect executable path.");
         string? family = null;
         var sb = new StringBuilder(256);
         uint size = 256;
         if (GetPackageFamilyName(process.Handle, ref size, sb) == 0 && sb.Length > 0)
             family = sb.ToString();
+        if (process.Id != host.Id && family is null)
+            throw new UnauthorizedAccessException("The hosted process has no verified package identity.");
         return (exe, family, process.Id, process.StartTime.ToFileTimeUtc());
     }
 

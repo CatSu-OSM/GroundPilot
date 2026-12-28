@@ -72,8 +72,9 @@ internal sealed class VisualGroundingEngine
             var sessionCheck = VisualGrounding.ValidateSession(session, observation, DateTimeOffset.UtcNow);
             if (!sessionCheck.Allowed)
                 throw new UnauthorizedAccessException(sessionCheck.Reason);
-            var (actualExe, actualFamily, _, _) = SemanticAdapter.InspectWindowIdentity(window);
-            if (!ProfileRegistry.VerifyIdentity(session.Profile, actualExe, actualFamily))
+            var (actualExe, actualFamily, actualOwner, actualStarted) = SemanticAdapter.InspectWindowIdentity(window);
+            if (actualOwner != session.Owner || actualStarted != session.OwnerStart ||
+                !ProfileRegistry.VerifyIdentity(session.Profile, actualExe, actualFamily))
                 throw new UnauthorizedAccessException("Application executable identity mismatch.");
             var fresh = await getFreshFrame(token)
                 ?? throw new InvalidOperationException("No fresh selected-window frame. Keep the target in the foreground.");
@@ -152,8 +153,9 @@ internal sealed class VisualGroundingEngine
             var dispatchSession = VisualGrounding.ValidateSession(session, currentObs, DateTimeOffset.UtcNow);
             if (!dispatchSession.Allowed)
                 return Finish(false, "rejected", dispatchSession.Reason, proposal, visionMs, approvalMs, 0, 0, total, proposal.Confidence);
-            var (dispatchExe, dispatchFamily, _, _) = SemanticAdapter.InspectWindowIdentity(window);
-            if (!ProfileRegistry.VerifyIdentity(session.Profile, dispatchExe, dispatchFamily))
+            var (dispatchExe, dispatchFamily, dispatchOwner, dispatchStarted) = SemanticAdapter.InspectWindowIdentity(window);
+            if (dispatchOwner != session.Owner || dispatchStarted != session.OwnerStart ||
+                !ProfileRegistry.VerifyIdentity(session.Profile, dispatchExe, dispatchFamily))
                 return Finish(false, "rejected", "Application executable identity mismatch.", proposal, visionMs, approvalMs, 0, 0, total, proposal.Confidence);
 
             var screen = VisualGrounding.ToScreen(proposal, currentObs);

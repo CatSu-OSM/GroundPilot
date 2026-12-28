@@ -15,19 +15,25 @@ internal static class AppScope
     [DllImport("user32.dll")] private static extern bool EnumChildWindows(nint parent,ChildCallback callback,nint data);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hwnd,out int pid);
 
-    public static Process Owner(AppKind app, WindowChoice window, Process host)
+    public static Process Owner(AppKind app, WindowChoice window, Process host) =>
+        app == AppKind.Calculator ? HostedOwner(window, host) : Process.GetProcessById(window.Process);
+
+    internal static Process HostedOwner(WindowChoice window, Process host)
     {
-        if (app != AppKind.Calculator || !string.Equals(host.MainModule?.FileName,Path.Combine(Environment.SystemDirectory,"ApplicationFrameHost.exe"),StringComparison.OrdinalIgnoreCase))
-            return Process.GetProcessById(window.Process);
+        if (!IsApplicationFrameHost(host.MainModule?.FileName)) return Process.GetProcessById(window.Process);
         var children = new HashSet<int>();
         EnumChildWindows((nint)window.Handle,(hwnd,_)=>{
             GetWindowThreadProcessId(hwnd,out int pid);
             if (pid != window.Process) children.Add(pid);
             return true;
         },0);
-        if (children.Count != 1) throw new UnauthorizedAccessException("No unique Calculator child.");
+        if (children.Count != 1) throw new UnauthorizedAccessException("No unique packaged application owner.");
         return Process.GetProcessById(children.Single());
     }
+    internal static bool IsApplicationFrameHost(string? executable) =>
+        string.Equals(executable, Path.Combine(Environment.SystemDirectory, "ApplicationFrameHost.exe"),
+            StringComparison.OrdinalIgnoreCase);
+
     public static string Identity(AppKind app, Process process)
     {
         string path = process.MainModule?.FileName ?? throw new UnauthorizedAccessException();

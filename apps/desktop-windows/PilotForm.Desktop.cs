@@ -157,7 +157,8 @@ internal sealed partial class PilotForm
         contextLifetime = CancellationTokenSource.CreateLinkedTokenSource(session.Token);
         StartPerception(target.Window, contextLifetime.Token);
         if (desktopGrants.TryGetValue(target.Window.Handle, out var authorization) &&
-            authorization.OwnerStart == target.ProcessStart &&
+            authorization.Started == target.ProcessStart && authorization.Owner == target.ApplicationProcess &&
+            authorization.OwnerStart == target.ApplicationStart &&
             ProfileRegistry.VerifyIdentity(authorization.Profile, target.Executable, target.Package) &&
             authorization.IsActiveAt(DateTimeOffset.UtcNow))
             dynamicSession = authorization;

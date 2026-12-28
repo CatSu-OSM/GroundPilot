@@ -11,11 +11,13 @@ internal sealed record DisplayChoice(nint Handle, string Name, Rectangle Bounds,
 }
 
 internal sealed record DesktopWindow(WindowChoice Window, string Executable, string? Package, long ProcessStart,
-    Rectangle Bounds, bool Minimized, bool Maximized, nint Display, long Owner, long Parent)
+    int ApplicationProcess, long ApplicationStart, Rectangle Bounds, bool Minimized, bool Maximized, nint Display, long Owner, long Parent)
 {
-    public string Application => Path.GetFileNameWithoutExtension(Executable);
+    public string Application => Package == "Microsoft.WindowsCalculator_8wekyb3d8bbwe"
+        ? "Calculator" : Path.GetFileNameWithoutExtension(Executable);
     public bool SameWindow(DesktopWindow other) => Window.Handle == other.Window.Handle &&
-        Window.Process == other.Window.Process && ProcessStart == other.ProcessStart && SameApplication(other);
+        Window.Process == other.Window.Process && ProcessStart == other.ProcessStart &&
+        ApplicationProcess == other.ApplicationProcess && ApplicationStart == other.ApplicationStart && SameApplication(other);
 
     public bool SameApplication(DesktopWindow other) =>
         StringComparer.OrdinalIgnoreCase.Equals(Executable, other.Executable) &&
@@ -69,11 +71,13 @@ internal static partial class Desktop
         var handle = (nint)window.Handle;
         try
         {
-            var (exe, family, _, start) = SemanticAdapter.InspectWindowIdentity(window);
+            using var host = System.Diagnostics.Process.GetProcessById(window.Process);
+            long hostStart = host.StartTime.ToFileTimeUtc();
+            var (exe, family, owner, ownerStart) = SemanticAdapter.InspectWindowIdentity(window);
             string name = Path.GetFileNameWithoutExtension(exe).ToLowerInvariant();
             if (name is "credentialuibroker" or "consent" or "logonui" or "lockapp" or "winlogon") return null;
             if (!GetWindowRect(handle, out var bounds) || !IsAvailable(window)) return null;
-            return new(window, exe, family, start,
+            return new(window, exe, family, hostStart, owner, ownerStart,
                 Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom),
                 IsIconic(handle), IsZoomed(handle), MonitorFromWindow(handle, 2),
                 GetWindow(handle, 4).ToInt64(), GetAncestor(handle, 1).ToInt64());
