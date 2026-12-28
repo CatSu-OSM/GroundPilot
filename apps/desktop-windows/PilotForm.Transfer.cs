@@ -82,6 +82,7 @@ internal sealed partial class PilotForm
             action.Token.ThrowIfCancellationRequested();
             ConsumeDesktopAction(target);
             expectedDesktopTransition = true;
+            phase = OperatorState.Executing;
             try
             {
                 if (!Desktop.RestoreFocus(target.Window)) throw new InvalidOperationException("Windows refused activation.");
@@ -91,7 +92,7 @@ internal sealed partial class PilotForm
                     !Desktop.IsCurrent(target.Window)) throw new InvalidOperationException("Destination changed after activation.");
                 lastDesktopForeground = Desktop.Foreground;
                 if (followed is { } old && old.Window.Handle != target.Window.Handle) previousApplication = old;
-                BindContext(target, cancelOperation: false);
+                BindContext(followActive.Checked ? target : null, cancelOperation: false);
                 Log($"Verified foreground: {target.Application} · {observed.Title}.");
             }
             finally { expectedDesktopTransition = false; }

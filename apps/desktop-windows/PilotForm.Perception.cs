@@ -108,7 +108,7 @@ internal sealed partial class PilotForm
         }
         var contextToken = contextLifetime?.Token ?? session.Token;
         bool foreground = Desktop.IsCurrent(window);
-        if (busy && phase == OperatorState.AwaitingApproval && !foreground &&
+        if (busy && !expectedDesktopTransition && phase == OperatorState.AwaitingApproval && !foreground &&
             Desktop.Foreground != Handle.ToInt64() && Desktop.Foreground != indicator?.Handle.ToInt64())
         {
             if (IsMultiWindow) Correct(); else Stop();

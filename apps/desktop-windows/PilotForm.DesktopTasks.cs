@@ -162,11 +162,16 @@ internal sealed partial class PilotForm
                 if (!await panel.ConfirmAsync($"Open {app} using the built-in Windows launcher?", token)) return true;
                 token.ThrowIfCancellationRequested();
                 expectedDesktopTransition = true;
+                phase = OperatorState.Executing;
                 using var launchGuard = new InputGuard();
                 using var launch = CancellationTokenSource.CreateLinkedTokenSource(token, launchGuard.Interrupted);
                 var (window, fixture) = await AppScope.Launch(app, launch.Token);
                 var destination = Desktop.Describe(window) ?? throw new InvalidOperationException("Launched window is unavailable.");
                 await Desktop.ObserveAsync(window, launch.Token);
+                launch.Token.ThrowIfCancellationRequested();
+                lastDesktopForeground = Desktop.Foreground;
+                if (followed is { } old && old.Window.Handle != window.Handle) previousApplication = old;
+                BindContext(followActive.Checked ? destination : null, cancelOperation: false);
                 desktopFixtures[window.Handle] = fixture;
                 Log($"Verified {destination.Application} opened in the foreground. Grant window access for further operations.");
                 return true;
@@ -212,6 +217,7 @@ internal sealed partial class PilotForm
         }
         catch (OperationCanceledException) { if (consent) Log("Desktop operation interrupted. Inspect the destination before retrying."); }
         catch (Exception ex) when (!token.IsCancellationRequested) { Log("Stopped: " + ex.Message); }
+        catch (Exception) when (token.IsCancellationRequested) { }
         finally
         {
             expectedDesktopTransition = false;
