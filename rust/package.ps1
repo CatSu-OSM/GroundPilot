@@ -37,6 +37,10 @@ try {
         $destination = Join-Path $notices "$($package.name)-$($package.version)"
         $files = Get-ChildItem -LiteralPath $directory -File |
             Where-Object Name -Match '^(LICENSE|LICENCE|COPYING|COPYRIGHT|NOTICE|OFL|UNLICENSE)([._-]|$)'
+        if ($package.name -eq 'epaint_default_fonts') {
+            $files = @($files) + @(Get-ChildItem -LiteralPath $directory -Recurse -File |
+                Where-Object Name -In 'emoji-icon-font-mit-license.txt','Hack-Regular.txt','OFL.txt','UFL.txt')
+        }
         if ($package.license_file) {
             $files = @($files) + (Get-Item -LiteralPath (Join-Path $directory $package.license_file))
         }
