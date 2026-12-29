@@ -22,6 +22,17 @@ ollama serve
 
 GroundPilot checks for `cloud.disabled: true` from `/api/status` and discovers installed models using `/api/tags`. If you have multiple local models, choose one in Advanced. GroundPilot never pulls a model. Run from the `rust` directory with `cargo run --locked`, or launch the executable from a portable package.
 
+## Check the local planner
+
+With Ollama running, run the opt-in Rust provider checks from the rust directory with a model you already have.
+
+```powershell
+$env:GROUNDPILOT_TEST_MODEL = 'qwen3-vl:4b-instruct'
+cargo test --locked --test local_ollama -- --ignored --test-threads=1
+```
+
+These checks send synthetic observations to the model and validate its typed decisions without dispatching desktop operations.
+
 ## Check the preview interactively
 
 1. Switch Calculator to Standard mode if it is already open. Use a fresh untitled Notepad tab when testing writes, and save any unrelated work first.

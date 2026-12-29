@@ -1,9 +1,12 @@
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::time::Duration;
 use tokio::sync::watch;
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(
+    Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum App {
     Calculator,
@@ -48,7 +51,7 @@ impl Snapshot {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, JsonSchema)]
 #[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
 pub enum Evidence {
     WindowOpened {
@@ -113,7 +116,7 @@ impl Evidence {
     }
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
 pub enum Action {
     Launch {
@@ -144,7 +147,7 @@ impl Action {
     }
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
 pub enum Decision {
     Act { action: Action, expect: Evidence },
@@ -259,9 +262,11 @@ fn expectation_matches(action: &Action, expectation: &Evidence, snapshot: &Snaps
             },
         ) => {
             window == expected
-                && snapshot
-                    .window(*window)
-                    .is_ok_and(|w| w.controls.get(*control).is_some())
+                && snapshot.window(*window).is_ok_and(|w| {
+                    w.controls
+                        .get(*control)
+                        .is_some_and(|item| !item.can_invoke && item.value.is_some())
+                })
         }
         (
             Action::Fill {
