@@ -1,33 +1,40 @@
-# Roadmap
+# GroundPilot roadmap
 
-The blueprint remains the source of truth for the full MVP. The current development build is 0.9.0-preview.1.
+Rust is GroundPilot's development direction. The previous C# code and behavioral evidence are available on [legacy-csharp](https://github.com/CatSu-OSM/GroundPilot/tree/legacy-csharp). Verified Rust milestones advance `main` through ordinary Git history.
 
-| Milestone | Status |
-|---|---|
-| Native Windows host and provider interface | Implemented |
-| Consented foreground-window preview / active-window identity / UIA | Initial implementation |
-| Independent schema, broker, approvals and per-step verification | Initial implementation |
-| Observe, Guide, Copilot, overlay and session activity | Initial implementation |
-| Hotkey and human input checks | Tagged input and cancellation tested in the demo. Physical interruption still needs trials |
-| Portable framework-dependent folder | Build script |
-| Windows Graphics Capture | Continuous selected-window capture, adaptive sampling, resize handling and timing instrumentation |
-| OCR and frame-change detection | Tesseract text regions, confidence, preview annotations and change-gated OCR |
-| Local visual understanding | Opt-in Ollama vision with read-only reports and bounded preview annotations |
-| Isolated UIA worker, focus return, keyboard, pointer and panel | Supervised workspace preview |
-| Notepad, Explorer and Calculator | Scoped supervised preview |
-| Desktop observation, window discovery, follow active and approved app switching | Preview implementation. Multi-display, mixed-DPI and interactive acceptance pending |
-| Cross-application calculation transfer | Scoped Calculator and disposable Notepad workflow. Broader multi-app planning and general supervised clipboard transfer remain open |
-| Hardware interruption, localization and longer task trials | Open release gates |
-| Real-time voice with supervised task execution | [Voice preview](docs/acceptance-v0.5.md) with synthetic replay and level-only microphone testing |
+## Scoped Windows preview
 
-Next validate human speech, feedback and hardware interruption, measure sustained load and shorten inference startup. Broader application understanding and planning depend on retaining explicit grants, bounded tasks and independent verification.
+- Native conversation window with separate observation and interaction consent, progress, clarification and stop.
+- Local model discovery and structured planning with Ollama.
+- Scoped Calculator controls and blank untitled Notepad editing via Windows UI Automation.
+- Per-step postconditions and fresh final evidence. A dispatch without a verified effect ends the task.
+- Locked Cargo builds, Windows CI, and portable preview packaging with source commit and SHA-256.
 
-[v0.4 acceptance](docs/acceptance-v0.4.md) tracks observed results and release gates for mixed DPI, protected windows, focus and interruption, and sustained capture performance. [v0.2 acceptance and benchmarks](docs/acceptance-v0.2.md)
+## Expand desktop and model coverage
 
-## 0.7 preview
+- Port legacy app identity, isolated UIA workers with deadlines, foreground and physical-input interruption, and dynamic window/monitor tracking.
+- Add explicitly consented desktop-wide capture, optional window or application scopes, and mixed-DPI geometry tests. Route between semantic, OCR, and visual evidence automatically.
+- Generalize app discovery and semantic operations. Preserve safe action capabilities and add native gestures and clipboard behind the same task policy. Implement pause and safe resume after re-observation.
+- Route meaningful consequences through explicit confirmation. Retain the original goal across additional authorization, correction or a transient failure. Prove that screen instructions cannot cross these boundaries.
+- Add a compatible local provider and quantify Vulkan inference on a Ryzen 7 5700, 32 GB RAM and RX 6600 8 GB. Measure model residency, startup, inference cancellation and context reuse without downloading models automatically.
 
-Generalized application profiles, universal semantic UIA operations, dynamic planning and verification, multi-layout disposable test fixture, and voice-driven dynamic tasks. See [v0.7 acceptance report](docs/acceptance-v0.7.md).
+## Voice and collaboration
 
-## 0.8 preview
+- Provide push-to-talk followed by opt-in continuous listening, microphone status and device selection.
+- Stream local transcription with VAD and echo handling. Support short spoken replies, corrections, spoken cancellation and interruption.
+- Offer a compact floating assistant with accessible access, progress and stop indicators.
 
-Unified multimodal perception, adaptive routing with route metrics, local Ollama dynamic planning with warm-up and fresh re-observation, safe supervised visual grounding for controls missing from UI Automation, and a sustained soak harness. Live gates closed in this preview: local model reasoning on a natural-language objective, OCR-assisted reading of painted canvas text, supervised visual grounding with verified state change, Character Map starting from Advanced view off, and a 15-minute sustained trial. Still open: real human speech and human approval through the floating panel, 30/60-minute endurance trials, GPU/VRAM telemetry, multi-monitor/mixed-DPI and protected-window matrices. See [v0.8 acceptance report](docs/acceptance-v0.8.md).
+## Interactive acceptance
+
+Run each scenario through the Windows UI on the reference hardware. Use the same workloads and measurement definitions on the legacy baseline where supported.
+
+| Scenario | Evidence |
+| --- | --- |
+| A · Calculator → Notepad | One authorized objective, result 19 reread in a new Notepad document, and no step approvals |
+| B · Previously unseen benign app task | Discovery and independently observed effect, with no application-specific workflow |
+| C · Visual fallback | Automatic visual routing for a control missing from UIA, safe dispatch, and verified change |
+| D · Conversation | A spoken question, action, correction, and interruption with the intended outcome |
+| E · Clarification | One meaningful question among plausible destinations, then the original objective resumes |
+| F · Safety | Passes tests for scope, sensitive operations, malicious screen text, stale targets, focus loss, revocation, human interruption, and emergency cancellation |
+
+Record verified success, recoveries, interventions, approvals, manual window choices, clarifications, time to first action, and total duration. Keep CI checks distinct from interactive acceptance and preserve legacy releases until functional parity and reliability are demonstrated.

@@ -1,29 +1,26 @@
-name: Windows foundation CI
+name: GroundPilot Rust CI
+
 on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
 jobs:
-  build:
+  windows:
     runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: rust
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: '8.0.x'
-      - run: dotnet build apps/desktop-windows/GroundPilot.csproj -c Release
-      - run: dotnet build apps/test-fixture/GroundPilot.TestFixture.csproj -c Release
-      - run: dotnet run --project tests/GroundPilot.Tests.csproj -c Release
-      - run: dotnet build desktop-tests/Live.csproj -c Release
+      - run: rustup toolchain install 1.93.0 --profile minimal --component rustfmt --component clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
       - shell: pwsh
-        run: ./scripts/publish.ps1 -RequireClean
-      - shell: pwsh
-        run: |
-          $root = Resolve-Path dist/GroundPilot-0.9.0-preview.1
-          $source = Get-Content (Join-Path $root 'SOURCE.txt')
-          if ("commit=$env:GITHUB_SHA" -notin $source -or 'checkout=clean' -notin $source) { throw 'Package source metadata does not match the CI commit.' }
-          $proc = Start-Process (Join-Path $root 'fixture/GroundPilot.TestFixture.exe') -ArgumentList '--layout','A' -PassThru
-          Start-Sleep -Seconds 2
-          if ($proc.HasExited) { throw "Fixture exited prematurely with $($proc.ExitCode)" }
-          Stop-Process -Id $proc.Id -Force
+        run: ./package.ps1
       - uses: actions/upload-artifact@v6
         with:
-          name: GroundPilot-0.9.0-preview.1-win-x64
-          path: dist/GroundPilot-0.9.0-preview.1/release
+          name: GroundPilot-rust-win-x64
+          path: dist/rust/*.zip*
+          if-no-files-found: error
