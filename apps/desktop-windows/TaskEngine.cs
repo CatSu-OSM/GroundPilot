@@ -22,7 +22,7 @@ internal sealed class TaskEngine
         Operation.SelectFile => e.State=="Examples" && e.Selected,
         Operation.Details or Operation.Sort => e.State=="Examples" && e.Extra==step.Expected,
         Operation.Calculate when step.Argument is "plusButton" or "minusButton" or "multiplyButton" =>
-            e.State==step.Expected && e.Extra.Contains(step.Argument=="plusButton" ? "+" : step.Argument=="minusButton" ? "−" : "×"),
+            CalculationTransfer.VerifyCalculatorOperator(step, e.State, e.Extra),
         _ => e.State==step.Expected
     };
 

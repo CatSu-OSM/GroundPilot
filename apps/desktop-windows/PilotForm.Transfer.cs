@@ -33,7 +33,7 @@ internal sealed partial class PilotForm
         {
             transferStage = "task authorization";
             phase = OperatorState.AwaitingApproval;
-            var prompt = $"{userObjective}\nCalculator · {source.Window.Title}\nNotepad · {destination.Window.Title}\n" +
+            var prompt = $"{userObjective}\nCalculator · {source.Window.Title}\nNotepad · {AppScope.Note(destinationGrant.Session)}\n" +
                 $"Activate these two windows, perform the arithmetic, read the Calculator result, and write only the verified integer {calculation.Outcome} " +
                 $"into the empty disposable note. Verify both displays. Limit {calculation.Steps.Length + 3} actions and up to 60 seconds after approval.";
             if (!await panel.ConfirmAsync(prompt, token))
@@ -76,18 +76,48 @@ internal sealed partial class PilotForm
 
         transferStage = "Notepad activation";
         await SwitchTo(destination);
+        var noteWindow = await VerifyDestinationTab();
         transferStage = "Notepad write";
         RequirePinnedGrants();
         var write = approvedWrite ?? GoalPlanner.Build($"Write \"{number}\"", destinationGrant, DateTimeOffset.UtcNow) with { Deadline = budget };
-        await new TaskEngine().Run(destination.Window, destinationGrant, write,
-            (details, ct) => panel.ConfirmAsync($"Transfer verified integer {number}\nFrom {source.Window.Title}\nTo {destination.Window.Title}\n{details}", ct),
+        await new TaskEngine().Run(noteWindow, destinationGrant, write,
+            (details, ct) => panel.ConfirmAsync($"Transfer verified integer {number}\nFrom {source.Window.Title}\nTo {AppScope.Note(destinationGrant.Session)}\n{details}", ct),
             () => RestoreBoundWindow(destination), ReportProgress, token, () => ConsumeTransferAction(destination), taskApproval);
         RequirePinnedGrants();
         transferStage = "Notepad readback";
-        var note = await AutomationWorker.CallAsync(new(destination.Window, Command: new TaskCommand(write, 0)), token);
+        var note = await AutomationWorker.CallAsync(new(noteWindow, Command: new TaskCommand(write, 0)), token);
         if (note.Evidence?.State != number)
             throw new InvalidOperationException("The disposable Notepad document did not independently verify the result.");
-        Log($"Completed: verified Calculator result {number} and matching text in {destination.Window.Title}.");
+        Log($"Completed: verified Calculator result {number} and matching text in {AppScope.Note(destinationGrant.Session)}.");
+
+        async Task<WindowChoice> VerifyDestinationTab()
+        {
+            RequirePinnedGrants();
+            string expected = Path.GetFileNameWithoutExtension(AppScope.Note(destinationGrant.Session));
+            string displayName = AppScope.Note(destinationGrant.Session);
+            var current = await Desktop.ObserveAsync(destination.Window, token);
+            if (current.Title.Contains(expected, StringComparison.OrdinalIgnoreCase))
+                return destination.Window with { Title = current.Title };
+
+            transferStage = "destination tab correction";
+            phase = OperatorState.Verifying;
+            destinationQuestions++;
+            Log($"Select the authorized Notepad tab {displayName}. This task will continue when that tab is active.");
+            var waitUntil = DateTimeOffset.UtcNow.AddSeconds(20);
+            while (DateTimeOffset.UtcNow < waitUntil)
+            {
+                await Task.Delay(350, token);
+                RequirePinnedGrants();
+                if (!Desktop.IsCurrent(destination.Window)) continue;
+                WindowChoice? active = Desktop.Windows(0).SingleOrDefault(w => w.Handle == destination.Window.Handle);
+                if (active?.Title.Contains(expected, StringComparison.OrdinalIgnoreCase) != true) continue;
+                current = await Desktop.ObserveAsync(active, token);
+                if (!current.Title.Contains(expected, StringComparison.OrdinalIgnoreCase)) continue;
+                Log("Verified the authorized disposable Notepad tab.");
+                return active with { Title = current.Title };
+            }
+            throw new InvalidOperationException("The approved Notepad tab did not become active. Check the document and review a new transfer.");
+        }
 
         void RequirePinnedGrants()
         {
@@ -186,7 +216,7 @@ internal sealed partial class PilotForm
             ClientSize = new Size(520, 190), MinimizeBox = false, MaximizeBox = false };
         Desktop.ExcludeFromCapture(dialog.Handle);
         var documents = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 475 };
-        foreach (var destination in destinations) documents.Items.Add(destination.Window.Title);
+        foreach (var destination in destinations) documents.Items.Add(AppScope.Note(desktopFixtures[destination.Window.Handle].Session));
         var select = new Button { Text = "Continue", AutoSize = true, Enabled = false, DialogResult = DialogResult.OK };
         var cancel = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
         documents.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) clarificationClicks++; };

@@ -36,6 +36,22 @@ public sealed record CalculationTransfer(string? Calculation)
         };
     }
 
+    public static bool VerifyCalculatorOperator(TaskStep step, string display, string expression)
+    {
+        if (step.Op != Operation.Calculate || display != step.Expected) return false;
+        string? operation = step.Argument switch
+        {
+            "plusButton" => @"(?:\+|plus\b)",
+            "minusButton" => @"(?:[-−]|minus\b)",
+            "multiplyButton" => @"(?:[×*]|times\b|multiply\b)",
+            _ => null
+        };
+        if (operation is null || !IsSafeNumber(step.Before)) return false;
+        string accessibleExpression = expression.Replace(",", "").Trim();
+        return Regex.IsMatch(accessibleExpression, @"\A[^\d+×*−-]*" + Regex.Escape(step.Before) + @"\s*" +
+            operation + @"(?=\s|\(|\z)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    }
+
     public static bool IsSafeNumber(string value) =>
         Regex.IsMatch(value, @"\A-?[0-9]{1,8}\z", RegexOptions.CultureInvariant);
 }

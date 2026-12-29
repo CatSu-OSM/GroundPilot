@@ -120,6 +120,15 @@ try
 }
 catch (UnauthorizedAccessException) { checks++; }
 Equal(6,calc.Steps.Length);
+var minusStep = GoalPlanner.Build("calculate 20 minus 3", grant, now).Steps.Single(s => s.Argument == "minusButton");
+Equal(true, CalculationTransfer.VerifyCalculatorOperator(minusStep, "20", "Expression is 20 Minus ("));
+Equal(true, CalculationTransfer.VerifyCalculatorOperator(minusStep, "20", "Expression is 20 −"));
+Equal(false, CalculationTransfer.VerifyCalculatorOperator(minusStep, "20", "Expression is 200 Minus ("));
+Equal(false, CalculationTransfer.VerifyCalculatorOperator(minusStep, "20", "Expression is 20 Plus"));
+Equal(false, CalculationTransfer.VerifyCalculatorOperator(minusStep, "19", "Expression is 20 Minus ("));
+Equal(true, CalculationTransfer.VerifyCalculatorOperator(calc.Steps.Single(s => s.Argument == "plusButton"), "12", "Expression is 12 +"));
+var multiplyStep = GoalPlanner.Build("calculate 1200 times 7", grant, now).Steps.Single(s => s.Argument == "multiplyButton");
+Equal(true, CalculationTransfer.VerifyCalculatorOperator(multiplyStep, "1200", "Expression is 1,200 Multiply by ("));
 var permit = new StepApproval(calc.Id,grant.Session,0,calc.Steps[0],now.AddSeconds(20),true);
 var snapshot = ordinary with { Dpi=96, Bounds=new(-50,0,900,800) };
 Decision Authorize(TaskPlan p, StepApproval a) => broker.TaskCheck(Mode.Supervised,grant,p,0,a,snapshot,snapshot,now);
