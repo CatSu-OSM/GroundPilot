@@ -1,0 +1,27 @@
+# GroundPilot usability preview
+
+The Assistant tab has one objective field, a run button, session status, a short progress and outcome message, and access to voice, approvals and application permissions. Capture tuning, developer fixtures, model settings, previews and diagnostic history are in Advanced.
+
+Setup discovers already installed Ollama models and offers built-in offline controls. It remembers the preferred model, observation scope, Observe or Supervised default, and emergency shortcut. It also offers local vision explicitly and enables local OCR when Tesseract is available. These choices do not create application grants or start the microphone. Desktop capture needs a fresh user action each time. Hold to talk in the floating assistant enables voice for one turn.
+
+## Task-level authorization
+
+For a calculation with a known expected integer, GroundPilot can show one review after the source and destination have been identified. The review names the original objective, the two separately granted windows, the permitted activation, arithmetic, readback and blank-document write, the integer to transfer, and the action and time limits. The approval expires after at most 60 seconds. It cannot launch another app, switch to a third window, save or export files, write to an occupied document, or reuse a dispatched operation. Each action still passes the supervised permission broker and UI Automation preconditions. A changed scope, lost identity, revocation, interruption, occupied destination or unverifiable result stops the task. Resolve the issue and explicitly review a fresh task. An uncertain write is never retried automatically.
+
+Keep **Advanced → Review the calculation transfer as one task** checked for the bounded workflow. Clear it to compare against existing reviews. A request to put the answer in “my document,” or a request matching multiple eligible windows, opens a destination question before task approval. Choosing a document keeps the original calculation and asks no new app permission. The selected document must already be authorized. Answers never extend the authorized apps or operations.
+
+## Usability acceptance
+
+1. Use Setup and select Supervised. Grant observation, authorize one Standard Calculator and a disposable Notepad document. Leave **Review standard Calculator steps together** off to compare against per-operation supervision. Enable it only for the separate grouped comparison. Scope changes or revocation still end the relevant authority.
+2. With the Calculator and disposable tab available, type or say **Calculate twelve plus seven and put the answer into Notepad.** For the bounded run, review the single task prompt. Confirm that Calculator independently reports 19 and that GroundPilot independently reads 19 from the disposable Notepad editor.
+3. Use a fresh disposable tab and run **Calculate twenty minus three, then put the answer into my document.** Choose the intended authorized disposable document in the clarification. Verify that the same calculation continues and the selected document contains 17. Try cancelling the clarification and confirm that nothing is written.
+4. Repeat against v0.9.0-preview.1 and against this build with task review off. Use the same initial foreground window and the same Calculator and Notepad state. Record setup seconds, user clicks (including all approvals and manual selections), approvals, manual window selections, clarification questions, command-to-first-dispatch time, total time and independently verified outcome. Exclude interrupted or failed runs from the success numerator and report all attempts. The Advanced activity stream includes approval prompts, destination questions, measured review-control mouse presses, manual window picker changes during the objective, time to first dispatch, total time and verification status. The click counter excludes setup, speech, keyboard input and Windows actions outside these GroundPilot controls. Set `GROUNDPILOT_USABILITY_REPORT` to a local absolute log path before starting a test build to record those aggregates without document contents or window titles.
+
+| Metric | v0.9.0-preview.1 evidence | Usability preview |
+| --- | --- | --- |
+| Calculator approvals for 12 + 7 | Six prompts in the supervised recipe | One planned Calculator prompt when the operator explicitly allows the existing grouped approval path |
+| Foreground activation and Notepad write | Separate approvals | Separate approvals |
+| Full result | On the tested baseline, Calculator verified 19 and Notepad was activated. The interrupted write left the disposable document unmodified. | The first attempt stopped before the Notepad write. The live participant retried and reported that the disposable Notepad editor contained 19. Independent readback was unavailable because the Windows automation helper could not start. The participant also reported that the separate ambiguous-destination objective stopped midway. |
+| Setup time, clicks, manual selections, clarification count, dispatch latency, total time and successful-run rate | No controlled baseline measurement yet | Controlled interactive measurements pending |
+
+The bounded route and the existing grouped route keep canonical broker and UI Automation validation for each operation. The destination clarification makes no new grant. Balanced and Autonomous execution, authorization of new apps during an objective, and broader automatic recovery remain outside this work.

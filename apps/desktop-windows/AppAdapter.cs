@@ -4,8 +4,9 @@ using GroundPilot.Core;
 
 namespace GroundPilot.Windows;
 
-internal record TaskCommand(TaskPlan Plan, int Index, StepApproval? Approval = null);
-internal record Evidence(string State, bool Selected = false, string Extra = "", bool Menu = false, bool Saved = false);
+internal record TaskCommand(TaskPlan Plan, int Index, StepApproval? Approval = null, bool RequireEmptyDocument = false);
+internal record Evidence(string State, bool Selected = false, string Extra = "", bool Menu = false, bool Saved = false,
+    bool EmptyDocument = false);
 
 internal static class AppAdapter
 {
@@ -87,7 +88,11 @@ internal static class AppAdapter
                     AppScope.CheckPath(output);
                     saved=new FileInfo(output).Length<=512 && File.ReadAllText(output)==step.Expected;
                 }
-                if (!execute) return new(current,Evidence:new(value,selected,Menu:menu,Saved:saved));
+                bool EmptyEditor() => raw.Length == 0 &&
+                    element.TryGetCurrentPattern(ValuePattern.Pattern, out var valueProvider) &&
+                    ((ValuePattern)valueProvider).Current.Value.Length == 0;
+                if (!execute) return new(current,Evidence:new(value,selected,Menu:menu,Saved:saved,
+                    EmptyDocument: command.RequireEmptyDocument && EmptyEditor()));
                 if (step.Op==Operation.CloseMenu ? !menu : menu || value!=step.Before)
                     throw new InvalidOperationException("Notepad state changed.");
                 if (step.Op==Operation.Write && value!="" && !selected) throw new InvalidOperationException("Selection missing.");
@@ -108,6 +113,9 @@ internal static class AppAdapter
                     var pattern=(ValuePattern)element.GetCurrentPattern(ValuePattern.Pattern);
                     if(pattern.Current.IsReadOnly) throw new UnauthorizedAccessException();
                     Check();
+                    if (command.RequireEmptyDocument &&
+                        (pattern.Current.Value.Length != 0 || text.DocumentRange.GetText(1).Length != 0))
+                        throw new InvalidOperationException("The disposable document is no longer blank. Choose a fresh document and approve the task again.");
                     pattern.SetValue(step.Argument);
                     return new(current);
                 }

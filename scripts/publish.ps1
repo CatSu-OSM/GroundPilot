@@ -43,7 +43,7 @@ foreach ($file in 'SECURITY.md','PRIVACY.md','ARCHITECTURE.md','CHANGELOG.md','R
 }
 Copy-Item -LiteralPath (Join-Path $root 'docs/acceptance-v0.5.md'),(Join-Path $root 'docs/TESTING.md'),(Join-Path $root 'docs/acceptance-v0.6.md'),(Join-Path $root 'docs/acceptance-v0.7.md'),(Join-Path $root 'docs/acceptance-v0.8.md') -Destination $docs
 
-Copy-Item -LiteralPath (Join-Path $root 'docs/acceptance-v0.9.md'),(Join-Path $root 'docs/releasing.md') -Destination $docs
+Copy-Item -LiteralPath (Join-Path $root 'docs/acceptance-v0.9.md'),(Join-Path $root 'docs/releasing.md'),(Join-Path $root 'docs/usability-preview.md') -Destination $docs
 $checkout = if ($dirty) { 'working-tree' } else { 'clean' }
 Set-Content -LiteralPath (Join-Path $destination 'SOURCE.txt') -Value "commit=$source","checkout=$checkout" -Encoding ascii
 

@@ -91,11 +91,43 @@ Verify("changed", Verification.Compare(state,state with { Targets=[target,label 
 var grant = new AppGrant(Guid.NewGuid(), AppKind.Calculator, "App",2,1,1,"fixture",false,false,true,now.AddMinutes(5));
 var calc = GoalPlanner.Build("What is 12 plus 7?",grant,now);
 Equal("19",calc.Outcome);
+var disposableGrant = grant with { Session = Guid.NewGuid(), App = AppKind.Notepad, Window = 55, Edit = true, Batch = false };
+var transferNote = GoalPlanner.Build("Write \"19\"", disposableGrant, now);
+var transferApproval = CalculationTaskAuthorization.Issue(calc, transferNote, now);
+Equal(9, transferApproval.ActionLimit);
+Equal(true, transferApproval.AllowsPlan(calc, now));
+Equal(false, transferApproval.AllowsPlan(transferNote, now));
+Equal(false, transferApproval.ReserveActivation(disposableGrant, now));
+Equal(false, transferApproval.AcceptVerifiedResult("19", now));
+Equal(true, transferApproval.ReserveActivation(grant, now));
+Equal(false, transferApproval.ReserveActivation(grant, now));
+Equal(false, transferApproval.AllowsPlan(calc with { Scope = grant with { Session = Guid.NewGuid() } }, now));
+Equal(false, transferApproval.AllowsPlan(calc, now.AddSeconds(-1)));
+Equal(false, transferApproval.AllowsPlan(calc, calc.Deadline));
+Equal(true, transferApproval.ReserveStep(calc, calc.Steps.Length - 1, now));
+Equal(false, transferApproval.ReserveStep(calc, calc.Steps.Length - 1, now));
+Equal(false, transferApproval.AcceptVerifiedResult("20", now));
+Equal(true, transferApproval.AcceptVerifiedResult("19", now));
+Equal(true, transferApproval.ReserveActivation(disposableGrant, now));
+Equal(false, transferApproval.AllowsPlan(transferNote with { Steps = [transferNote.Steps[0] with { Before = "old content" }] }, now));
+Equal(false, transferApproval.AllowsPlan(transferNote with { Id = Guid.NewGuid() }, now));
+Equal(true, transferApproval.ReserveStep(transferNote, 0, now));
+Equal(false, transferApproval.ReserveStep(transferNote, 0, now));
+try
+{
+    CalculationTaskAuthorization.Issue(calc, GoalPlanner.Build("Write \"20\"", disposableGrant, now), now);
+    throw new Exception("Authorized a mismatched write");
+}
+catch (UnauthorizedAccessException) { checks++; }
 Equal(6,calc.Steps.Length);
 var permit = new StepApproval(calc.Id,grant.Session,0,calc.Steps[0],now.AddSeconds(20),true);
 var snapshot = ordinary with { Dpi=96, Bounds=new(-50,0,900,800) };
 Decision Authorize(TaskPlan p, StepApproval a) => broker.TaskCheck(Mode.Supervised,grant,p,0,a,snapshot,snapshot,now);
 Expect(true,Authorize(calc,permit));
+var nextCalcStep = new StepApproval(calc.Id, grant.Session, 1, calc.Steps[1], calc.Deadline, true);
+Expect(true, broker.TaskCheck(Mode.Supervised, grant, calc, 1, nextCalcStep, snapshot, snapshot, now));
+Expect(false, broker.TaskCheck(Mode.Supervised, grant, calc, 1, nextCalcStep with { Step = calc.Steps[0] }, snapshot, snapshot, now));
+Expect(false, broker.TaskCheck(Mode.Supervised, grant, calc, 1, nextCalcStep, snapshot, snapshot with { Window = 99 }, now));
 Expect(false,Authorize(calc,permit with { Until=now }));
 Expect(false,Authorize(calc,permit with { TaskId=Guid.NewGuid() }));
 Expect(false,Authorize(calc with { Scope=grant with { Exe="other" } },permit));
@@ -542,6 +574,12 @@ Equal<CalculationTransfer?>(null, CalculationTransfer.Parse("Copy the clipboard 
 Equal(true, CalculationTransfer.IsSafeNumber("-725"));
 Equal(false, CalculationTransfer.IsSafeNumber("1234-5678"));
 Equal(false, CalculationTransfer.IsSafeNumber("725\n"));
+Equal(new CalculationTransfer("Calculate 12 plus 7"),
+    CalculationTransfer.Parse("Calculate twelve plus seven and put the answer into Notepad."));
+Equal(new CalculationTransfer("Compute 20 minus 3") { Destination = CalculationDestination.Unspecified },
+    CalculationTransfer.Parse("Compute twenty minus three, then insert the result into my document."));
+Equal<CalculationTransfer?>(null, CalculationTransfer.Parse("Calculate something plus seven and put the answer into Notepad."));
+Equal<CalculationTransfer?>(null, CalculationTransfer.Parse("Calculate 12 plus 7 and email the answer."));
 
 // Resized window: absolute state checks stay valid for the same window; change-based checks stay strict.
 var resizedObs = obsAfterEdit with { Bounds = new PixelRegion(0, 0, 500, 430) };

@@ -11,12 +11,12 @@ internal sealed partial class PilotForm : Form
     private readonly ComboBox mode=new(){DropDownStyle=ComboBoxStyle.DropDownList,Dock=DockStyle.Fill};
     private readonly ComboBox provider=new(){DropDownStyle=ComboBoxStyle.DropDownList,Dock=DockStyle.Fill};
     private readonly ComboBox model=new(){DropDownStyle=ComboBoxStyle.DropDown,Dock=DockStyle.Fill,Enabled=false,MaxDropDownItems=8,AccessibleName="Local Ollama model name"};
-    private readonly TextBox task=new(){PlaceholderText="Inspect, highlight <label>, click <label>, type <text>",Dock=DockStyle.Fill};
+    private readonly TextBox task=new(){PlaceholderText="Describe what you want to accomplish",Dock=DockStyle.Fill};
     private readonly PictureBox picture=new(){Dock=DockStyle.Fill,SizeMode=PictureBoxSizeMode.Zoom,BackColor=Color.FromArgb(23,30,43)};
     private readonly TextBox history=new(){ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,Dock=DockStyle.Fill,BackColor=Color.White};
     private readonly Label status=new(){AutoSize=true,Text="Capture off",ForeColor=Color.DarkSlateGray};
     private readonly Button capture=new(){Text="Start capture",AutoSize=true};
-    private readonly Button plan=new(){Text="Propose next step",AutoSize=true,Enabled=false};
+    private readonly Button plan=new(){Text="Run objective",AutoSize=true,Enabled=false};
     private readonly System.Windows.Forms.Timer timer=new(){Interval=33};
     private CancellationTokenSource session=new();
     private Observation? observation;
@@ -26,7 +26,8 @@ internal sealed partial class PilotForm : Form
     private CaptureIndicator? indicator;
     private Form? demo;
     private readonly List<string> events=[];
-    public PilotForm()
+    private readonly Button emergencyButton = new() { Text = "Stop capture and task", AutoSize = true };
+    public PilotForm(bool showSetup = false)
     {
         Text="GroundPilot 0.9 preview"; Size=new(1140,820); MinimumSize=new(900,620);
         Font=new Font("Segoe UI",10); BackColor=Color.FromArgb(239,243,248);
@@ -40,27 +41,51 @@ internal sealed partial class PilotForm : Form
         Label Heading(string text,int size=10)=>new(){Text=text,Font=new Font("Segoe UI",size,FontStyle.Bold),AutoSize=true,Margin=new Padding(0,12,0,4)};
         Button Action(string label,Action onClick){var b=new Button{Text=label,AutoSize=true,Margin=new Padding(0,5,8,5)}; b.Click+=(_,_)=>onClick();return b;}
         FlowLayoutPanel Row(params Control[] controls){var row=new FlowLayoutPanel{AutoSize=true,Dock=DockStyle.Fill,WrapContents=true};row.Controls.AddRange(controls);return row;}
-        Add(Heading("GroundPilot",25)); Add(new Label{Text="Supervised desktop assistant",AutoSize=true});
+        Add(Heading("Desktop settings", 18));
         ConfigureObservation();
         Add(Heading("Observation scope")); Add(scopePicker); Add(displayPicker); Add(followActive);
         Add(Heading("Target window")); Add(windows); Add(Row(Action("Refresh windows",RefreshWindows),Action("Open test window",OpenDemo)));
         Add(Heading("Authority")); mode.Items.AddRange(Enum.GetNames<Mode>());mode.SelectedIndex=0;Add(mode);
+        Add(reviewCalculationAsTask);
         Add(Row(Action("New Notepad",()=>OpenProfile(AppKind.Notepad)),Action("Test folder",()=>OpenProfile(AppKind.Explorer)),Action("Calculator",()=>OpenProfile(AppKind.Calculator))));
         Add(Row(Action("Authorize selected…",AuthorizeSelectedWindow),Action("Permissions",ReviewProfile),Action("Revoke / reset",Stop)));
         Add(Row(Action("Desktop app permissions", ReviewDesktopPermissions)));
         Add(Heading("Planning provider")); provider.Items.AddRange(["Built-in (offline)","Ollama (local)"]);provider.SelectedIndex=0;Add(provider);Add(model);
         Add(visionEnabled);
-        Add(Heading("Observation")); var emergency = Action("Stop  •  Ctrl+Shift+F8",Stop); Add(Row(capture,emergency));Add(status);
+        Add(Row(Action("Setup…", ShowSetup), Action("Clear history", () => { events.Clear(); history.Clear(); })));
         Add(Row(new Label{Text="Max FPS",AutoSize=true,Anchor=AnchorStyles.Left},rateLimit,ocrEnabled));
-        Add(new Label{Text="Switch to the target. Use Voice on the floating panel or type an instruction.",AutoSize=true,MaximumSize=new(380,0)});
-        Add(Heading("Instruction"));Add(task);Add(Row(plan,Action("Clear history",()=>{events.Clear();history.Clear();})));
         right.Controls.Add(Heading("Live preview"),0,0);
         var previews = new TabControl { Dock = DockStyle.Fill };
         previews.TabPages.Add(new TabPage("Active window") { Controls = { picture } });
         previews.TabPages.Add(new TabPage("Displays") { Controls = { desktopPreview } });
         right.Controls.Add(previews,0,1);
         right.Controls.Add(metrics,0,2);right.Controls.Add(Heading("Session activity"),0,3);right.Controls.Add(history,0,4);
-        layout.Controls.Add(left,0,0);layout.Controls.Add(right,1,0);Controls.Add(layout);
+        layout.Controls.Add(left, 0, 0);
+        layout.Controls.Add(right, 1, 0);
+        var conversation = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(28), AutoScroll = true };
+        conversation.Controls.Add(Heading("GroundPilot", 28));
+        conversation.Controls.Add(status);
+        conversation.Controls.Add(Heading("What would you like to do?", 15));
+        task.AccessibleName = "Objective";
+        conversation.Controls.Add(task);
+        conversation.Controls.Add(Row(plan, capture, Action("Pause task", Correct), emergencyButton));
+        conversation.Controls.Add(primaryFeedback);
+        conversation.Controls.Add(Row(Action("Voice and approvals", () =>
+        {
+            if (indicator is { } floating) floating.Activate();
+            else Log("Start observation to use voice.");
+        }), Action("Setup…", ShowSetup), Action("App permissions…", ReviewDesktopPermissions)));
+        var pages = new TabControl { Dock = DockStyle.Fill };
+        pages.TabPages.Add(new TabPage("Assistant") { Controls = { conversation } });
+        pages.TabPages.Add(new TabPage("Advanced") { Controls = { layout } });
+        Controls.Add(pages);
+        emergencyButton.Click += (_, _) => Stop();
+        task.KeyDown += async (_, e) =>
+        {
+            if (e.KeyCode != Keys.Enter || !plan.Enabled) return;
+            e.SuppressKeyPress = true;
+            await PlanAsync();
+        };
         provider.SelectedIndexChanged+=(_,_) => {
             model.Enabled=visionEnabled.Enabled=provider.SelectedIndex==1;
             if(!visionEnabled.Enabled)visionEnabled.Checked=false;
@@ -72,20 +97,19 @@ internal sealed partial class PilotForm : Form
         visionEnabled.CheckedChanged+=(_,_)=>visionRequest?.Cancel();
         model.Leave+=async(_,_)=>await WarmupModelAsync();
         picture.Paint+=DrawAnnotations;
+        windows.SelectionChangeCommitted += (_, _) => manualWindowSelections++;
         windows.SelectedIndexChanged+=(_,_)=>{ if (!consent || !IsMultiWindow) Stop(); };
         mode.SelectedIndexChanged+=(_,_)=>{if(busy || grant!=null || dynamicSession!=null)Stop(); else InstructionChanged();};
         task.TextChanged+=(_,_)=>InstructionChanged();
         capture.Click+=(_,_)=>{if(consent)Stop();else StartCapture();};
         plan.Click+=async(_,_)=>await PlanAsync();
         timer.Tick+=(_,_)=>{ RefreshDesktop(); RefreshPerception(); };
-        Shown+=(_,_)=>{RefreshWindows();hotkey=RegisterHotKey(Handle,7,0x4000|2|4,(uint)Keys.F8);if (!hotkey && RegisterHotKey(Handle,7,0x4000|2|4,(uint)Keys.F9))
-            {
-                hotkey = true;
-                stopKey = "Ctrl+Shift+F9";
-                emergency.Text = "Stop  •  " + stopKey;
-                Log("Emergency stop uses Ctrl+Shift+F9.");
-            }
-            if(!hotkey)Log("Emergency hotkey unavailable; Copilot disabled.");};
+        Shown += (_, _) =>
+        {
+            RefreshWindows();
+            RegisterEmergencyStop();
+            if (showSetup) BeginInvoke(InitializeSetup);
+        };
         FormClosing+=(_,_)=>{Stop();if(hotkey)UnregisterHotKey(Handle,7);demo?.Close();};
     }
     private WindowChoice? Selected=>consent && IsMultiWindow ? followed?.Window : windows.SelectedItem as WindowChoice;
@@ -407,7 +431,15 @@ internal sealed partial class PilotForm : Form
             plan.Enabled=consent && (IsMultiWindow || observation is not null);
         }
     }
-    private void Log(string text){VoiceFeedback(text);indicator?.Feedback(text);var line=$"{DateTime.Now:HH:mm:ss}  {text}";events.Add(line);history.AppendText(line+Environment.NewLine);}
+    private void Log(string text)
+    {
+        VoiceFeedback(text);
+        indicator?.Feedback(text);
+        primaryFeedback.Text = text.Length <= 650 ? text : text[..650] + "…";
+        var line = $"{DateTime.Now:HH:mm:ss}  {text}";
+        events.Add(line);
+        history.AppendText(line + Environment.NewLine);
+    }
     [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hwnd,int id,uint mods,uint key);
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hwnd,int id);
 }

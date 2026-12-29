@@ -2,6 +2,10 @@
 
 GroundPilot is a local-first Windows desktop assistant built around the [project blueprint](GroundPilot%20Project%20Blueprint.md). Voice and text share the same supervised workflows and permission broker.
 
+## Assistant and setup
+
+Use the **Assistant** tab to describe an objective, see progress, pause or stop. **Setup** discovers installed local models and remembers preferences for the next launch. Capture and application access require fresh authorization. **Advanced** contains the desktop preview, provider and capture controls, and session diagnostics. See the [usability acceptance checklist](docs/usability-preview.md).
+
 ## Observe and collaborate across applications
 
 1. In **Observation scope**, choose **Entire desktop**, **Selected monitor**, **Selected application** or **Selected window**, then select **Start capture**. The floating assistant shows the scope and the active application. Switch to the **Displays** preview to see the consented monitors. **Follow active application** updates the active-window preview and its local semantic and OCR context when you change applications.

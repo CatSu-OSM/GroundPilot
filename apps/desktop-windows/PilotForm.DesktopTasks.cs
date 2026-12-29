@@ -5,6 +5,13 @@ namespace GroundPilot.Windows;
 internal sealed partial class PilotForm
 {
     private bool expectedDesktopTransition;
+    private readonly CheckBox reviewCalculationAsTask = new() { Text = "Review the calculation transfer as one task", Checked = true, AutoSize = true };
+    private System.Diagnostics.Stopwatch? objectiveClock;
+    private long? objectiveDispatchMs;
+    private int destinationQuestions;
+    private int clarificationClicks;
+    private int manualWindowSelections;
+    private string transferStage = "preparation";
     private readonly Dictionary<long, AppGrant> desktopFixtures = new();
 
     private void ChangeObservationScope()
@@ -42,27 +49,32 @@ internal sealed partial class PilotForm
     private void ReviewDesktopPermissions()
     {
         if (busy) return;
-        using var dialog = new Form { Text = "Desktop window permissions", StartPosition = FormStartPosition.CenterScreen, Width = 620, Height = 305 };
+        using var dialog = new Form { Text = "Desktop window permissions", StartPosition = FormStartPosition.CenterScreen, Width = 620, Height = 365 };
         Desktop.ExcludeFromCapture(dialog.Handle);
         var candidates = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 550, DisplayMember = nameof(DesktopWindow.Window) };
         var entries = (inventory ?? Desktop.Inventory()).Windows;
         candidates.Items.AddRange(entries);
         candidates.SelectedItem = entries.FirstOrDefault(w => followed?.SameWindow(w) == true) ?? entries.FirstOrDefault();
         var identity = new Label { Width = 550, Height = 54, UseMnemonic = false };
+        var write = new CheckBox { Text = "Allow supervised control interaction and activation", AutoSize = true };
+        var batch = new CheckBox { Text = "Review standard Calculator steps together", AutoSize = true };
+        bool IsCalculator(DesktopWindow? w) => w?.Package == "Microsoft.WindowsCalculator_8wekyb3d8bbwe";
         void Describe()
         {
             identity.Text = candidates.SelectedItem is DesktopWindow w
                 ? $"{w.Executable}\nPID {w.Window.Process} · window {w.Window.Handle}" : "Choose an ordinary window within the observation scope.";
+            batch.Enabled = write.Checked && IsCalculator(candidates.SelectedItem as DesktopWindow);
+            if (!batch.Enabled) batch.Checked = false;
         }
-        candidates.SelectedIndexChanged += (_, _) => Describe();
+        candidates.SelectedIndexChanged += (_, _) => { write.Checked = false; batch.Checked = false; Describe(); };
+        write.CheckedChanged += (_, _) => Describe();
         Describe();
-        var write = new CheckBox { Text = "Allow supervised control interaction and activation", AutoSize = true };
         var allow = new Button { Text = "Grant for 10 minutes", AutoSize = true, DialogResult = DialogResult.OK };
         var revoke = new Button { Text = "Revoke selected grant", AutoSize = true, DialogResult = DialogResult.Retry };
         var exclude = new Button { Text = "Toggle application exclusion", AutoSize = true, DialogResult = DialogResult.Yes };
         var clear = new Button { Text = "Clear exclusions", AutoSize = true, DialogResult = DialogResult.No };
         var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, Padding = new Padding(12), WrapContents = false };
-        flow.Controls.AddRange([candidates, identity, write, allow, revoke, exclude, clear]);
+        flow.Controls.AddRange([candidates, identity, write, batch, allow, revoke, exclude, clear]);
         dialog.Controls.Add(flow);
         var result = dialog.ShowDialog(indicator ?? (IWin32Window)this);
         if (result == DialogResult.No)
@@ -104,7 +116,8 @@ internal sealed partial class PilotForm
             : ProfileRegistry.ReadOnlyDefault(target.Executable, target.Package, target.Application);
         var authorization = new AuthorizedSession(Guid.NewGuid(), profile, target.Window.Handle,
             target.Window.Process, target.ProcessStart, target.ApplicationProcess, target.ApplicationStart,
-            target.Executable, null, DateTimeOffset.UtcNow.AddMinutes(10), 12, 60, false, write.Checked);
+            target.Executable, null, DateTimeOffset.UtcNow.AddMinutes(10), 12, 60,
+            write.Checked && IsCalculator(target) && batch.Checked, write.Checked);
         desktopGrants[target.Window.Handle] = authorization;
         if (followed?.SameWindow(target) == true) dynamicSession = authorization;
         Log($"Granted {(write.Checked ? "supervised interaction" : "read-only access")} to {target.Application} · {target.Window.Title}.");
@@ -121,8 +134,18 @@ internal sealed partial class PilotForm
         finally { assigning = false; }
         using var request = CancellationTokenSource.CreateLinkedTokenSource(session.Token);
         activeTask = request;
-        request.CancelAfter(TimeSpan.FromSeconds(60));
+        request.CancelAfter(TimeSpan.FromSeconds(transfer is null ? 60 : 150));
         var token = request.Token;
+        int previousPrompts = panel.ApprovalPrompts;
+        int previousApprovalClicks = panel.ApprovalClicks;
+        int previousClarificationClicks = clarificationClicks;
+        int previousWindowSelections = manualWindowSelections;
+        transferStage = "preparation";
+        int previousQuestions = destinationQuestions;
+        bool taskReview = transfer?.Calculation != null && reviewCalculationAsTask.Checked;
+        objectiveClock = System.Diagnostics.Stopwatch.StartNew();
+        objectiveDispatchMs = null;
+        bool transferVerified = false;
         busy = true;
         plan.Enabled = false;
         try
@@ -132,7 +155,8 @@ internal sealed partial class PilotForm
             var visible = snapshot.Windows.Where(WithinObservation).ToArray();
             if (transfer is not null)
             {
-                await TransferCalculationAsync(transfer, visible, panel, token);
+                await TransferCalculationAsync(input, transfer, visible, panel, token);
+                transferVerified = true;
                 return true;
             }
             if (command!.Operation == DesktopOperation.DiscoverApplication)
@@ -150,8 +174,8 @@ internal sealed partial class PilotForm
             }
             if (command.Operation == DesktopOperation.LaunchAuthorizedApplication)
             {
-                if (!hotkey || currentScope != ObservationScope.EntireDesktop)
-                    throw new UnauthorizedAccessException("Launching requires entire-desktop observation and the emergency hotkey.");
+                if (!hotkey || SelectedMode == Mode.Observe || currentScope != ObservationScope.EntireDesktop)
+                    throw new UnauthorizedAccessException("Launching requires action authority, entire-desktop observation and the emergency shortcut.");
                 var app = command.Application?.ToLowerInvariant() switch
                 {
                     "calculator" => AppKind.Calculator,
@@ -235,6 +259,28 @@ internal sealed partial class PilotForm
             expectedDesktopTransition = false;
             activeTask = null;
             busy = false;
+            if (transfer != null && objectiveClock is { } timing)
+            {
+                string firstAction = objectiveDispatchMs is { } ms ? $"{ms} ms" : "none";
+                string outcome = transferVerified ? "verified" : "incomplete";
+                string review = taskReview ? "task review" : "individual review";
+                var measure = $"{DateTime.Now:HH:mm:ss}  Transfer benchmark · {review} · {outcome} · " +
+                    $"{panel.ApprovalPrompts - previousPrompts} approval prompts · " +
+                    $"{destinationQuestions - previousQuestions} destination questions · " +
+                    $"{panel.ApprovalClicks - previousApprovalClicks + clarificationClicks - previousClarificationClicks} measured review clicks · " +
+                    $"{manualWindowSelections - previousWindowSelections} manual window selections · " +
+                    $"first action {firstAction} · total {timing.ElapsedMilliseconds} ms · last stage {transferStage}";
+                history.AppendText(measure + Environment.NewLine);
+                if (Environment.GetEnvironmentVariable("GROUNDPILOT_USABILITY_REPORT") is { } report &&
+                    Path.IsPathFullyQualified(report) && !report.StartsWith(@"\\", StringComparison.Ordinal))
+                {
+                    try { File.AppendAllText(report, measure + Environment.NewLine); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    { history.AppendText("Could not write the requested usability report." + Environment.NewLine); }
+                }
+            }
+            objectiveClock = null;
+            objectiveDispatchMs = null;
             if (consent) { phase = OperatorState.Observing; plan.Enabled = true; nextInventory = default; }
         }
         return true;

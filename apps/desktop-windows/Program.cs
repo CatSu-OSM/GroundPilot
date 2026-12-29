@@ -12,6 +12,6 @@ internal static class Program
             AutomationWorker.Serve();
             return;
         }
-        Application.Run(new PilotForm());
+        Application.Run(new PilotForm(showSetup: true));
     }
 }

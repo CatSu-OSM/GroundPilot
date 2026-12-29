@@ -28,11 +28,14 @@ internal sealed class TaskEngine
 
     public async Task<TaskRun> Run(WindowChoice w, AppGrant scope, TaskPlan plan,
         Func<string,CancellationToken,Task<bool>> approve, Func<bool> restore,
-        Action<OperatorState,string> update, CancellationToken cancellation, Action? beforeDispatch = null)
+        Action<OperatorState,string> update, CancellationToken cancellation, Action? beforeDispatch = null,
+        CalculationTaskAuthorization? calculationApproval = null)
     {
         using var deadline=CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         var remaining=plan.Deadline-DateTimeOffset.UtcNow;
         if(remaining<=TimeSpan.Zero || scope!=plan.Scope) throw new UnauthorizedAccessException("Expired task.");
+        if (calculationApproval != null && !calculationApproval.AllowsPlan(plan, DateTimeOffset.UtcNow))
+            throw new UnauthorizedAccessException("This recipe is outside the approved calculation transfer.");
         deadline.CancelAfter(remaining);
         var run=new TaskRun(plan,deadline.Token);
         var clock=Stopwatch.StartNew();
@@ -57,10 +60,15 @@ internal sealed class TaskEngine
                         .Select(s=>Describe(s))) :
                         step.Op==Operation.SaveCopy ? $"Create {Path.Combine(scope.Folder,"Result.txt")}\n{step.Expected}" :
                         Describe(step);
-                    update(OperatorState.AwaitingApproval,progress);
-                    if (!await approve($"{progress}\n{plan.Objective}\n{summary}\nExpected · {(batch?plan.Outcome:step.Expected)}",deadline.Token))
-                        throw new OperationCanceledException("Declined.");
-                    approvals++;
+                    if (calculationApproval is null)
+                    {
+                        update(OperatorState.AwaitingApproval, progress);
+                        if (!await approve($"{progress}\n{plan.Objective}\n{summary}\nExpected · {(batch ? plan.Outcome : step.Expected)}", deadline.Token))
+                            throw new OperationCanceledException("Declined.");
+                        approvals++;
+                    }
+                    else if (!calculationApproval.AllowsPlan(plan, DateTimeOffset.UtcNow))
+                        throw new UnauthorizedAccessException("The calculation transfer approval expired or changed.");
                     deadline.Token.ThrowIfCancellationRequested();
                     if (!restore()) throw new InvalidOperationException("Unexpected foreground window.");
                     guard=new InputGuard();
@@ -72,7 +80,8 @@ internal sealed class TaskEngine
                 AppScope.Validate(scope,w);
                 uint stamp=Desktop.InputStamp;
                 update(OperatorState.Observing,progress);
-                var command=new TaskCommand(plan,i);
+                bool blankWrite = calculationApproval != null && scope.App == AppKind.Notepad;
+                var command = new TaskCommand(plan, i, RequireEmptyDocument: blankWrite);
                 async Task<WorkerReply> Read()
                 {
                     while(true)
@@ -88,6 +97,8 @@ internal sealed class TaskEngine
                 var before=await Read();
                 var state=before.Snapshot!;
                 token.ThrowIfCancellationRequested();
+                if (blankWrite && before.Evidence is not { EmptyDocument: true })
+                    throw new InvalidOperationException("The disposable document is not blank. Choose a fresh document and approve the task again.");
                 if (step.Op is Operation.Write or Operation.SelectText && Verified(step,before.Evidence!) ||
                     step.Argument=="clearButton" && before.Evidence is { State:"0",Extra:"" } ||
                     step.Op is Operation.Navigate or Operation.Sort or Operation.Details or Operation.SelectFile &&
@@ -102,6 +113,8 @@ internal sealed class TaskEngine
                 if(!permission.Allowed) throw new UnauthorizedAccessException(permission.Reason);
                 update(OperatorState.Executing,progress);
                 var dispatch=Stopwatch.StartNew();
+                if (calculationApproval != null && !calculationApproval.ReserveStep(plan, i, DateTimeOffset.UtcNow))
+                    throw new UnauthorizedAccessException("This operation is no longer authorized for the calculation transfer.");
                 beforeDispatch?.Invoke();
                 var reply=await AutomationWorker.CallAsync(new(w,state,Mode:Mode.Supervised,Stamp:stamp,
                     Command:command with {Approval=ticket}),token);

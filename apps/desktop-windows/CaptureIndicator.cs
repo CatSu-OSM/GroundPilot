@@ -16,6 +16,8 @@ internal sealed class CaptureIndicator : Form
     private readonly Button reject = new() { Text = "Decline", AutoSize = true, Visible = false };
     private TaskCompletionSource<bool>? pending;
     public VoiceBar Voice {get;}
+    public int ApprovalPrompts { get; private set; }
+    public int ApprovalClicks { get; private set; }
     private readonly Label app=new(){AutoSize=true,MaximumSize=new(330,0),UseMnemonic=false};
     private readonly Label seen = new() { AutoSize = true, MaximumSize = new(330, 0), ForeColor = Color.DimGray, UseMnemonic = false };
     private readonly Label understanding = new() { AutoSize = true, MaximumSize = new(330, 0), ForeColor = Color.FromArgb(35, 35, 35), UseMnemonic = false };
@@ -51,6 +53,8 @@ internal sealed class CaptureIndicator : Form
         Controls.Add(panel);
         instruction.TextChanged += (_,_) => changed();
         run.Click += (_,_) => submit(instruction.Text);
+        approve.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) ApprovalClicks++; };
+        reject.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) ApprovalClicks++; };
         approve.Click += (_,_) => pending?.TrySetResult(true);
         reject.Click += (_,_) => pending?.TrySetResult(false);
         FormClosed += (_,_) => pending?.TrySetResult(false);
@@ -79,6 +83,7 @@ internal sealed class CaptureIndicator : Form
     }
     public async Task<bool> ConfirmAsync(string details, CancellationToken token)
     {
+        ApprovalPrompts++;
         Voice.Say("Review the action on screen.");
         pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
         run.Enabled = false;
